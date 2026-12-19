@@ -272,7 +272,7 @@ classDiagram
 
 ### Entities
 
-Package `com.navan.billingservice.transaction` and `com.navan.billingservice.invoice`. Each concrete line class extends a `@MappedSuperclass` that holds the shared columns. The parent association lives only on the concrete class.
+Package `com.navan.billingservice.model`. Each concrete line class extends a `@MappedSuperclass` that holds the shared columns. The parent association lives only on the concrete class.
 
 - `TaxLineRecord`: `id`, `lineOrder`, `name`, nullable `rate`, `amount`
 - `FeeLineRecord`: `id`, `lineOrder`, `name`, `amount`
@@ -300,7 +300,7 @@ Package `com.navan.billingservice.transaction` and `com.navan.billingservice.inv
 
 ### Metadata records
 
-Package `com.navan.billingservice.transaction.metadata`. A sealed interface, implemented by records. No `@Entity`. Required fields are validated on these records. The JSONB column stores the submitted object after that check, so additional address properties and an extra's `amount` survive `GET`. See [ARCHITECTURE.md](ARCHITECTURE.md).
+Package `com.navan.billingservice.model`. A sealed interface, implemented by records. No `@Entity`. Required fields are validated on these records. The JSONB column stores the submitted object after that check, so additional address properties and an extra's `amount` survive `GET`. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - `TransactionMetadata` permits `FlightMetadata`, `HotelMetadata`, `RailMetadata`, `NavanFeeMetadata`
 - `FlightMetadata(String origin, String destination, BigDecimal fare, List<Coupon> coupons)`
@@ -318,7 +318,7 @@ Package `com.navan.billingservice.transaction.metadata`. A sealed interface, imp
 
 ### API records
 
-Package `com.navan.billingservice.web`. Separate from the entities so the HTTP shape can add ids and rollups without exposing JPA associations.
+Package `com.navan.billingservice.dto`. Separate types from the entities so the HTTP shape can add ids and rollups without exposing JPA associations.
 
 - `CreateTransactionRequest` — `type`, `externalId`, `currency`, `occurredAt`, `total`, `taxLines`, `feeLines`, `metadata`
 - `UpdateTransactionRequest` — optional `currency`, `occurredAt`, `total`, `taxLines`, `feeLines`, `metadata`. An omitted property stays. `type` and `externalId` are not supported; sending either returns `400`.
@@ -696,12 +696,14 @@ A single member may be sent as `transaction_id` instead of a one-element `transa
 
 Under `com.navan.billingservice`:
 
-- `web` — `TransactionController`, `InvoiceController`, request/response records, `ApiExceptionHandler`
-- `transaction` — entity, tax/fee entities, repositories, `TransactionService`
-- `invoice` — invoice and snapshot entities, repositories, `InvoiceService` (totals and rollups)
-- `config` — Jackson snake_case and `BigDecimal` plain encoding
+- `controller` — `TransactionController`, `InvoiceController`, `ApiExceptionHandler`
+- `service` — `TransactionService`, `InvoiceService`, metadata checks
+- `model` — entities
+- `repository` — transaction and invoice repositories
+- `dto` — request and response records
+- `exception` — API exceptions
 
-Flyway: [src/main/resources/db/migration/V1__init.sql](src/main/resources/db/migration/V1__init.sql).
+Flyway: [src/main/resources/db/migration/V1__create_schema.sql](src/main/resources/db/migration/V1__create_schema.sql).
 
 Dependencies added to [pom.xml](pom.xml): PostgreSQL driver, Flyway (core + PostgreSQL), and Testcontainers (JUnit + PostgreSQL) with Spring Boot’s `@ServiceConnection`. Tests hit a real Postgres so JSONB and unique constraints match production. No H2.
 
@@ -710,7 +712,7 @@ Dependencies added to [pom.xml](pom.xml): PostgreSQL driver, Flyway (core + Post
 - [Dockerfile](Dockerfile): multi-stage Maven build, Java 21 runtime.
 - [compose.yaml](compose.yaml): `api` + `postgres:16`, named volume `pgdata`, app waits on DB health, datasource URL via environment.
 - [README.md](README.md): `docker compose up --build`, `docker compose down`, `docker compose down -v` to reset, `./mvnw test`, and curls for create/get/list/patch/delete transaction and create/get/patch/delete/list invoice.
-- [src/main/resources/application.properties](src/main/resources/application.properties): local datasource defaults, Flyway enabled, Jackson settings.
+- [src/main/resources/application.yml](src/main/resources/application.yml): local datasource defaults, Flyway enabled, Jackson settings.
 
 ## Tests
 

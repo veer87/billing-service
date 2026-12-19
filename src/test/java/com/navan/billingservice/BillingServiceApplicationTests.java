@@ -5,24 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import com.navan.billingservice.support.PostgresTestConfiguration;
 
 @SpringBootTest
+@Import(PostgresTestConfiguration.class)
 class BillingServiceApplicationTests {
-
-	@TestConfiguration(proxyBeanMethods = false)
-	static class PostgresTestConfiguration {
-
-		@Bean
-		@ServiceConnection
-		PostgreSQLContainer postgresContainer() {
-			return new PostgreSQLContainer("postgres:16");
-		}
-	}
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;

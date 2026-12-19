@@ -19,7 +19,7 @@ Money is `BigDecimal` from the request through `NUMERIC` columns. Identifiers ar
 ## Technology choices
 
 - Java 21 and Spring Boot 4.2.1, as required. The entry point is `BillingServiceApplication` in `com.navan.billingservice`.
-- Flyway applies `V1__init.sql`. Hibernate `ddl-auto=validate` checks entities against that schema and does not create tables. `open-in-view` is off.
+- Flyway applies `V1__create_schema.sql`. Hibernate `ddl-auto=validate` checks entities against that schema and does not create tables. `open-in-view` is off.
 - PostgreSQL 16, not H2. JSONB, `INSERT … ON CONFLICT`, `SELECT … FOR UPDATE`, and `NUMERIC` have to behave the same in tests and in Compose. Tests use Testcontainers `postgres:16` with `@ServiceConnection`.
 - JPA maps the entity graph. Duplicate create uses one native insert, because catching a unique-violation and then selecting inside the same PostgreSQL transaction fails: that error aborts the transaction, and the follow-up query never runs.
 - Tax and fee lines are tables. Type-specific details are one JSONB document. The split is defended below.
@@ -180,13 +180,14 @@ The seed rollups are Airport tax `15.00`, VAT at rate `0.07` of `21.70`, YQ `25.
 
 Packages under `com.navan.billingservice`:
 
-- `transaction` — `Transaction`, line entities, repositories, `TransactionService`
-- `transaction.metadata` — sealed `TransactionMetadata` records used to validate the document
-- `invoice` — `Invoice`, `InvoiceTransactionSnapshot`, copied line entities, repositories, `InvoiceService`
-- `web` — controllers, request and response records, `ApiExceptionHandler`
-- `config` — Jackson snake_case, plain `BigDecimal`, ISO-8601 timestamps
+- `controller` — `TransactionController`, `InvoiceController`, `ApiExceptionHandler`
+- `service` — `TransactionService`, `InvoiceService`, metadata checks
+- `model` — transaction and invoice entities
+- `repository` — Spring Data repositories
+- `dto` — request and response records, including `ApiError`
+- `exception` — API exceptions
 
-API records stay separate from entities so a response can add ids and rollups without exposing JPA associations. `CreateTransactionRequest`, `UpdateTransactionRequest`, `TransactionResponse`, `CreateInvoiceRequest` (either `transactionId` or `transactionIds`), `InvoiceResponse`, `PageResponse`, and `ApiError` (`error`, optional `existingId`) live in `web`.
+API records stay separate types from the entities so a response can add ids and rollups without exposing JPA associations. `CreateTransactionRequest`, `UpdateTransactionRequest`, `TransactionResponse`, `CreateInvoiceRequest` (either `transactionId` or `transactionIds`), `InvoiceResponse`, `PageResponse`, and `ApiError` (`error`, optional `existingId`) live in `dto`. Jackson snake_case, plain `BigDecimal`, and ISO-8601 timestamps are set in `application.yml`.
 
 Line entities extend a `@MappedSuperclass`. The parent `@ManyToOne` lives only on the concrete class. Collections use `cascade = ALL` and `orphanRemoval`, ordered by `line_order` or `position`.
 

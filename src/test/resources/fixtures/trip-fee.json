@@ -1,0 +1,14 @@
+{
+  "type": "navan_fee",
+  "external_id": "fee-4001",
+  "currency": "EUR",
+  "occurred_at": "2026-03-01T08:00:00Z",
+  "total": 25.00,
+  "tax_lines": [],
+  "fee_lines": [],
+  "metadata": {
+    "fee_kind": "trip_fee",
+    "description": "Trip fee",
+    "related_external_id": "flt-1001"
+  }
+}

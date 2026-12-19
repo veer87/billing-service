@@ -1,0 +1,28 @@
+{
+  "type": "flight",
+  "external_id": "flt-1001",
+  "currency": "EUR",
+  "occurred_at": "2026-03-01T08:30:00Z",
+  "total": 240.00,
+  "tax_lines": [
+    { "name": "Airport tax", "amount": 15.00 }
+  ],
+  "fee_lines": [
+    { "name": "YQ", "amount": 25.00 }
+  ],
+  "metadata": {
+    "origin": "DUB",
+    "destination": "LHR",
+    "fare": 200.00,
+    "coupons": [
+      {
+        "flight_number": "EI999",
+        "carrier": "BA",
+        "from": "DUB",
+        "to": "LHR",
+        "departure": "2026-03-16T07:40:00Z",
+        "arrival": "2026-03-16T09:05:00Z"
+      }
+    ]
+  }
+}
