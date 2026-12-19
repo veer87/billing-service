@@ -21,16 +21,16 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
 @Import(PostgresTestConfiguration.class)
-abstract class TransactionApiTest {
+public abstract class TransactionApiTest {
 
 	@Autowired
-	RestTestClient client;
+	protected RestTestClient client;
 
 	@Autowired
-	JdbcTemplate jdbcTemplate;
+	protected JdbcTemplate jdbcTemplate;
 
 	@Autowired
-	ObjectMapper objectMapper;
+	protected ObjectMapper objectMapper;
 
 	@BeforeEach
 	void truncateTables() {

@@ -1,0 +1,196 @@
+package com.navan.billingservice.service;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.navan.billingservice.dto.CreateInvoiceRequest;
+import com.navan.billingservice.dto.InvoiceResponse;
+import com.navan.billingservice.dto.PageResponse;
+import com.navan.billingservice.exception.InvalidInvoiceException;
+import com.navan.billingservice.exception.InvoiceConflictException;
+import com.navan.billingservice.exception.InvoiceNotFoundException;
+import com.navan.billingservice.exception.TransactionNotFoundException;
+import com.navan.billingservice.model.Invoice;
+import com.navan.billingservice.repository.InvoiceJdbcRepository;
+
+import jakarta.persistence.EntityManager;
+import com.navan.billingservice.repository.InvoiceRepository;
+import com.navan.billingservice.repository.LockedTransaction;
+
+@Service
+public class InvoiceService {
+
+	private final InvoiceJdbcRepository invoiceRows;
+
+	private final InvoiceRepository invoices;
+
+	private final EntityManager entityManager;
+
+	public InvoiceService(InvoiceJdbcRepository invoiceRows, InvoiceRepository invoices, EntityManager entityManager) {
+		this.invoiceRows = invoiceRows;
+		this.invoices = invoices;
+		this.entityManager = entityManager;
+	}
+
+	@Transactional
+	public InvoiceResponse create(CreateInvoiceRequest request) {
+		List<UUID> ids = memberIds(request);
+		rejectDuplicates(ids);
+		Map<UUID, LockedTransaction> locked = lockMembers(ids);
+		String currency = singleCurrency(ids, locked);
+		BigDecimal total = sumTotals(ids, locked);
+		Instant now = Instant.now();
+		UUID invoiceId = invoiceRows.insertInvoice(currency, total, now);
+		copySnapshots(invoiceId, ids, locked);
+		return InvoiceResponse.from(load(invoiceId));
+	}
+
+	@Transactional(readOnly = true)
+	public InvoiceResponse get(UUID id) {
+		return InvoiceResponse.from(load(id));
+	}
+
+	@Transactional(readOnly = true)
+	public PageResponse<InvoiceResponse> list(int limit, int offset) {
+		long total = invoiceRows.count();
+		List<UUID> ids = invoiceRows.findPage(limit, offset);
+		return new PageResponse<>(loadAll(ids), limit, offset, total);
+	}
+
+	@Transactional
+	public InvoiceResponse replace(UUID invoiceId, CreateInvoiceRequest request) {
+		List<UUID> ids = memberIds(request);
+		rejectDuplicates(ids);
+		if (!invoiceRows.lockInvoice(invoiceId)) {
+			throw new InvoiceNotFoundException();
+		}
+		Map<UUID, LockedTransaction> locked = lockMembers(ids);
+		String currency = singleCurrency(ids, locked);
+		BigDecimal total = sumTotals(ids, locked);
+		invoiceRows.deleteSnapshots(invoiceId);
+		copySnapshots(invoiceId, ids, locked);
+		invoiceRows.updateHeader(invoiceId, currency, total, Instant.now());
+		return InvoiceResponse.from(reload(invoiceId));
+	}
+
+	@Transactional
+	public void delete(UUID id) {
+		if (!invoiceRows.lockInvoice(id)) {
+			throw new InvoiceNotFoundException();
+		}
+		invoiceRows.deleteInvoice(id);
+	}
+
+	private List<UUID> memberIds(CreateInvoiceRequest request) {
+		boolean singular = request.transactionId() != null;
+		boolean plural = request.transactionIds() != null;
+		if (singular && plural) {
+			throw new InvalidInvoiceException("send transaction_id or transaction_ids");
+		}
+		if (singular) {
+			return List.of(request.transactionId());
+		}
+		if (!plural || request.transactionIds().isEmpty()) {
+			throw new InvalidInvoiceException("invoice needs a transaction");
+		}
+		if (request.transactionIds().contains(null)) {
+			throw new InvalidInvoiceException("transaction id is required");
+		}
+		return List.copyOf(request.transactionIds());
+	}
+
+	private void rejectDuplicates(List<UUID> ids) {
+		Set<UUID> seen = new HashSet<>();
+		for (UUID id : ids) {
+			if (!seen.add(id)) {
+				throw new InvoiceConflictException("duplicate_transaction_id");
+			}
+		}
+	}
+
+	private Map<UUID, LockedTransaction> lockMembers(List<UUID> ids) {
+		Map<UUID, LockedTransaction> locked = index(invoiceRows.lockAll(ids));
+		if (locked.size() != ids.size()) {
+			throw new TransactionNotFoundException();
+		}
+		return locked;
+	}
+
+	private List<InvoiceResponse> loadAll(List<UUID> ids) {
+		if (ids.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, Invoice> byId = new HashMap<>();
+		for (Invoice invoice : invoices.findByIdIn(ids)) {
+			byId.put(invoice.getId(), invoice);
+		}
+		List<InvoiceResponse> items = new ArrayList<>();
+		for (UUID id : ids) {
+			items.add(InvoiceResponse.from(byId.get(id)));
+		}
+		return List.copyOf(items);
+	}
+
+	private Invoice reload(UUID id) {
+		entityManager.flush();
+		entityManager.clear();
+		return load(id);
+	}
+
+	private Map<UUID, LockedTransaction> index(List<LockedTransaction> locked) {
+		Map<UUID, LockedTransaction> byId = new LinkedHashMap<>();
+		for (LockedTransaction transaction : locked) {
+			byId.put(transaction.id(), transaction);
+		}
+		return byId;
+	}
+
+	private String singleCurrency(List<UUID> ids, Map<UUID, LockedTransaction> locked) {
+		String currency = locked.get(ids.getFirst()).currency();
+		for (UUID id : ids) {
+			if (!currency.equals(locked.get(id).currency())) {
+				throw new InvoiceConflictException("mixed_currency");
+			}
+		}
+		return currency;
+	}
+
+	private BigDecimal sumTotals(List<UUID> ids, Map<UUID, LockedTransaction> locked) {
+		BigDecimal total = BigDecimal.ZERO;
+		for (UUID id : ids) {
+			total = total.add(locked.get(id).total());
+		}
+		return total;
+	}
+
+	private void copySnapshots(UUID invoiceId, List<UUID> ids, Map<UUID, LockedTransaction> locked) {
+		for (int position = 0; position < ids.size(); position++) {
+			LockedTransaction transaction = locked.get(ids.get(position));
+			UUID snapshotId = invoiceRows.insertSnapshot(
+					invoiceId,
+					transaction.id(),
+					position,
+					transaction.type(),
+					transaction.total(),
+					transaction.metadata());
+			invoiceRows.copyTaxLines(snapshotId, transaction.id());
+			invoiceRows.copyFeeLines(snapshotId, transaction.id());
+		}
+	}
+
+	private Invoice load(UUID id) {
+		return invoices.findById(id).orElseThrow(InvoiceNotFoundException::new);
+	}
+
+}

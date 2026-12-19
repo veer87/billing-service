@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -52,10 +53,12 @@ public class Transaction {
 
 	@OneToMany(mappedBy = "transaction")
 	@OrderBy("lineOrder ASC")
+	@BatchSize(size = 100)
 	private List<TransactionTaxLine> taxLines = new ArrayList<>();
 
 	@OneToMany(mappedBy = "transaction")
 	@OrderBy("lineOrder ASC")
+	@BatchSize(size = 100)
 	private List<TransactionFeeLine> feeLines = new ArrayList<>();
 
 	public UUID getId() {

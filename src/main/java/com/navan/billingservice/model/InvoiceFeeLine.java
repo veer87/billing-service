@@ -1,0 +1,42 @@
+package com.navan.billingservice.model;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "invoice_fee_lines")
+public class InvoiceFeeLine {
+
+	@Id
+	private UUID id;
+
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "snapshot_id", nullable = false)
+	private InvoiceTransactionSnapshot snapshot;
+
+	@Column(name = "line_order", nullable = false)
+	private int lineOrder;
+
+	@Column(nullable = false)
+	private String name;
+
+	@Column(nullable = false, precision = 19, scale = 4)
+	private BigDecimal amount;
+
+	public String getName() {
+		return name;
+	}
+
+	public BigDecimal getAmount() {
+		return amount;
+	}
+
+}

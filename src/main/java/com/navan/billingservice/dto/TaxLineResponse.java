@@ -10,7 +10,11 @@ import com.navan.billingservice.model.TransactionTaxLine;
 public record TaxLineResponse(String name, BigDecimal rate, BigDecimal amount) {
 
 	static TaxLineResponse from(TransactionTaxLine line) {
-		return new TaxLineResponse(line.getName(), rate(line.getRate()), money(line.getAmount()));
+		return of(line.getName(), line.getRate(), line.getAmount());
+	}
+
+	static TaxLineResponse of(String name, BigDecimal rate, BigDecimal amount) {
+		return new TaxLineResponse(name, rate(rate), money(amount));
 	}
 
 	private static BigDecimal money(BigDecimal value) {

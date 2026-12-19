@@ -3,6 +3,7 @@ package com.navan.billingservice.repository;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -74,6 +75,84 @@ public class TransactionJdbcRepository {
 				name,
 				rate,
 				amount);
+	}
+
+	public Optional<String> lockType(UUID id) {
+		List<String> types = jdbcTemplate.query(
+				"SELECT type FROM transactions WHERE id = ? FOR UPDATE",
+				(rs, rowNum) -> rs.getString("type"),
+				id);
+		return types.stream().findFirst();
+	}
+
+	public boolean referencedBySnapshot(UUID transactionId) {
+		Boolean referenced = jdbcTemplate.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM invoice_transaction_snapshots WHERE transaction_id = ?)",
+				Boolean.class,
+				transactionId);
+		return Boolean.TRUE.equals(referenced);
+	}
+
+	public void update(UUID id, TransactionColumnUpdate update) {
+		List<String> assignments = new ArrayList<>();
+		List<Object> args = new ArrayList<>();
+		if (update.currencyPresent()) {
+			assignments.add("currency = ?");
+			args.add(update.currency());
+		}
+		if (update.occurredAtPresent()) {
+			assignments.add("occurred_at = ?");
+			args.add(Timestamp.from(update.occurredAt()));
+		}
+		if (update.totalPresent()) {
+			assignments.add("total = ?");
+			args.add(update.total());
+		}
+		if (update.metadataPresent()) {
+			assignments.add("metadata = ?::jsonb");
+			args.add(objectMapper.writeValueAsString(update.metadata()));
+		}
+		if (update.touchUpdatedAt()) {
+			assignments.add("updated_at = ?");
+			args.add(Timestamp.from(update.updatedAt()));
+		}
+		if (assignments.isEmpty()) {
+			return;
+		}
+		args.add(id);
+		jdbcTemplate.update(
+				"UPDATE transactions SET " + String.join(", ", assignments) + " WHERE id = ?",
+				args.toArray());
+	}
+
+	public void deleteTaxLines(UUID transactionId) {
+		jdbcTemplate.update("DELETE FROM transaction_tax_lines WHERE transaction_id = ?", transactionId);
+	}
+
+	public void deleteFeeLines(UUID transactionId) {
+		jdbcTemplate.update("DELETE FROM transaction_fee_lines WHERE transaction_id = ?", transactionId);
+	}
+
+	public void delete(UUID id) {
+		jdbcTemplate.update("DELETE FROM transactions WHERE id = ?", id);
+	}
+
+	public List<UUID> findPage(int limit, int offset) {
+		return jdbcTemplate.query(
+				"""
+				SELECT id
+				FROM transactions
+				ORDER BY occurred_at DESC, id DESC
+				LIMIT ? OFFSET ?
+				""",
+				(rs, rowNum) -> rs.getObject("id", UUID.class),
+				limit,
+				offset);
+	}
+
+	public long count() {
+		Long count = jdbcTemplate.queryForObject("SELECT count(*) FROM transactions", Long.class);
+		return count == null ? 0 : count;
 	}
 
 	public void insertFeeLine(UUID transactionId, int lineOrder, String name, BigDecimal amount) {

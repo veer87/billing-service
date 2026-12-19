@@ -1,7 +1,10 @@
 package com.navan.billingservice.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -10,13 +13,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.navan.billingservice.dto.CreateTransactionRequest;
 import com.navan.billingservice.dto.FeeLineRequest;
+import com.navan.billingservice.dto.PageResponse;
 import com.navan.billingservice.dto.TaxLineRequest;
 import com.navan.billingservice.dto.TransactionResponse;
+import com.navan.billingservice.dto.UpdateTransactionRequest;
+import com.navan.billingservice.exception.BilledTransactionException;
 import com.navan.billingservice.exception.DuplicateExternalIdException;
 import com.navan.billingservice.exception.TransactionNotFoundException;
 import com.navan.billingservice.model.Transaction;
+import com.navan.billingservice.repository.TransactionColumnUpdate;
 import com.navan.billingservice.repository.TransactionJdbcRepository;
 import com.navan.billingservice.repository.TransactionRepository;
+
+import tools.jackson.databind.JsonNode;
 
 @Service
 public class TransactionService {
@@ -27,13 +36,17 @@ public class TransactionService {
 
 	private final MetadataValidator metadataValidator;
 
+	private final TransactionPatchParser patches;
+
 	public TransactionService(
 			TransactionJdbcRepository transactionRows,
 			TransactionRepository transactions,
-			MetadataValidator metadataValidator) {
+			MetadataValidator metadataValidator,
+			TransactionPatchParser patches) {
 		this.transactionRows = transactionRows;
 		this.transactions = transactions;
 		this.metadataValidator = metadataValidator;
+		this.patches = patches;
 	}
 
 	@Transactional
@@ -62,6 +75,63 @@ public class TransactionService {
 		return load(id);
 	}
 
+	@Transactional(readOnly = true)
+	public PageResponse<TransactionResponse> list(int limit, int offset) {
+		long total = transactionRows.count();
+		List<UUID> ids = transactionRows.findPage(limit, offset);
+		return new PageResponse<>(loadAll(ids), limit, offset, total);
+	}
+
+	@Transactional
+	public TransactionResponse patch(UUID id, JsonNode body) {
+		String type = transactionRows.lockType(id).orElseThrow(TransactionNotFoundException::new);
+		if (transactionRows.referencedBySnapshot(id)) {
+			throw new BilledTransactionException();
+		}
+		UpdateTransactionRequest request = patches.parse(body);
+		if (request.metadataPresent()) {
+			metadataValidator.validate(type, request.metadata());
+		}
+		boolean linesChanged = request.taxLinesPresent() || request.feeLinesPresent();
+		boolean columnsChanged = request.currencyPresent()
+				|| request.occurredAtPresent()
+				|| request.totalPresent()
+				|| request.metadataPresent();
+		if (columnsChanged || linesChanged) {
+			transactionRows.update(id, new TransactionColumnUpdate(
+					request.currency(),
+					request.occurredAt(),
+					request.total(),
+					request.metadata(),
+					request.currencyPresent(),
+					request.occurredAtPresent(),
+					request.totalPresent(),
+					request.metadataPresent(),
+					true,
+					Instant.now()));
+		}
+		if (request.taxLinesPresent()) {
+			transactionRows.deleteTaxLines(id);
+			insertTaxLines(id, request.taxLines());
+		}
+		if (request.feeLinesPresent()) {
+			transactionRows.deleteFeeLines(id);
+			insertFeeLines(id, request.feeLines());
+		}
+		return load(id);
+	}
+
+	@Transactional
+	public void delete(UUID id) {
+		if (transactionRows.lockType(id).isEmpty()) {
+			throw new TransactionNotFoundException();
+		}
+		if (transactionRows.referencedBySnapshot(id)) {
+			throw new BilledTransactionException();
+		}
+		transactionRows.delete(id);
+	}
+
 	private UUID existingId(String externalId) {
 		return transactionRows.findIdByExternalId(externalId)
 				.orElseThrow(() -> new IllegalStateException("duplicate external_id did not match a stored transaction"));
@@ -79,6 +149,21 @@ public class TransactionService {
 			FeeLineRequest line = lines.get(index);
 			transactionRows.insertFeeLine(transactionId, index, line.name(), line.amount());
 		}
+	}
+
+	private List<TransactionResponse> loadAll(List<UUID> ids) {
+		if (ids.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, Transaction> byId = new HashMap<>();
+		for (Transaction transaction : transactions.findByIdIn(ids)) {
+			byId.put(transaction.getId(), transaction);
+		}
+		List<TransactionResponse> items = new ArrayList<>();
+		for (UUID id : ids) {
+			items.add(TransactionResponse.from(byId.get(id)));
+		}
+		return List.copyOf(items);
 	}
 
 	private TransactionResponse load(UUID id) {
