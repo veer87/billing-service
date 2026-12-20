@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import com.navan.billingservice.exception.InvalidTransactionException;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Component
 public class MetadataValidator {
@@ -27,6 +28,7 @@ public class MetadataValidator {
 			case "navan_fee" -> navanFee(metadata);
 			default -> throw new InvalidTransactionException("unknown type");
 		}
+		scaleStoredMoney(type, metadata);
 	}
 
 	private void flight(JsonNode metadata) {
@@ -123,6 +125,33 @@ public class MetadataValidator {
 		if (value == null || !value.isNumber()) {
 			throw new InvalidTransactionException(name + " is required");
 		}
+		MoneyRules.money(value.decimalValue());
+	}
+
+	private void scaleStoredMoney(String type, JsonNode metadata) {
+		if (!(metadata instanceof ObjectNode object)) {
+			return;
+		}
+		switch (type) {
+			case "flight" -> putMoney(object, "fare");
+			case "hotel" -> {
+				putMoney(object, "room_rate_per_night");
+				JsonNode extras = object.get("extras");
+				if (extras != null && extras.isArray()) {
+					for (JsonNode extra : extras) {
+						if (extra instanceof ObjectNode extraObject && extra.hasNonNull("amount")) {
+							putMoney(extraObject, "amount");
+						}
+					}
+				}
+			}
+			default -> {
+			}
+		}
+	}
+
+	private void putMoney(ObjectNode object, String field) {
+		object.put(field, MoneyRules.money(object.get(field).decimalValue()));
 	}
 
 	private void integral(JsonNode node, String name) {

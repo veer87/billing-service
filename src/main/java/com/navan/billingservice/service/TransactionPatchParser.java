@@ -34,7 +34,7 @@ public class TransactionPatchParser {
 		return new UpdateTransactionRequest(
 				currencyPresent ? currency(body.get("currency")) : null,
 				occurredAtPresent ? instant(body.get("occurred_at")) : null,
-				totalPresent ? decimal(body.get("total"), "total") : null,
+				totalPresent ? money(body.get("total"), "total") : null,
 				taxLinesPresent ? taxLines(body.get("tax_lines")) : null,
 				feeLinesPresent ? feeLines(body.get("fee_lines")) : null,
 				metadataPresent ? body.get("metadata") : null,
@@ -51,10 +51,10 @@ public class TransactionPatchParser {
 	}
 
 	private String currency(JsonNode node) {
-		if (!node.isString() || node.asString().isBlank() || node.asString().length() != 3) {
+		if (!node.isString()) {
 			throw new InvalidTransactionException("currency is required");
 		}
-		return node.asString();
+		return CurrencyCodes.require(node.asString());
 	}
 
 	private Instant instant(JsonNode node) {
@@ -76,6 +76,10 @@ public class TransactionPatchParser {
 		return node.decimalValue();
 	}
 
+	private BigDecimal money(JsonNode node, String name) {
+		return MoneyRules.money(decimal(node, name));
+	}
+
 	private List<TaxLineRequest> taxLines(JsonNode node) {
 		if (!node.isArray()) {
 			throw new InvalidTransactionException("tax_lines must be an array");
@@ -85,8 +89,10 @@ public class TransactionPatchParser {
 			if (line == null || !line.isObject()) {
 				throw new InvalidTransactionException("tax line must be an object");
 			}
-			BigDecimal rate = line.get("rate") == null || line.get("rate").isNull() ? null : decimal(line.get("rate"), "rate");
-			lines.add(new TaxLineRequest(requiredText(line, "name"), rate, decimal(line.get("amount"), "amount")));
+			BigDecimal rate = line.get("rate") == null || line.get("rate").isNull()
+					? null
+					: MoneyRules.rate(decimal(line.get("rate"), "rate"));
+			lines.add(new TaxLineRequest(requiredText(line, "name"), rate, money(line.get("amount"), "amount")));
 		}
 		return List.copyOf(lines);
 	}
@@ -100,7 +106,7 @@ public class TransactionPatchParser {
 			if (line == null || !line.isObject()) {
 				throw new InvalidTransactionException("fee line must be an object");
 			}
-			lines.add(new FeeLineRequest(requiredText(line, "name"), decimal(line.get("amount"), "amount")));
+			lines.add(new FeeLineRequest(requiredText(line, "name"), money(line.get("amount"), "amount")));
 		}
 		return List.copyOf(lines);
 	}

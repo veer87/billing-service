@@ -1,7 +1,6 @@
 package com.navan.billingservice.dto;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,27 +24,45 @@ public record InvoiceResponse(
 		Instant updatedAt) {
 
 	public static InvoiceResponse from(Invoice invoice) {
-		List<InvoiceTransactionSnapshot> snapshots = invoice.getSnapshots();
+		Map<UUID, List<TaxLineResponse>> taxLines = new LinkedHashMap<>();
+		Map<UUID, List<FeeLineResponse>> feeLines = new LinkedHashMap<>();
+		for (InvoiceTransactionSnapshot snapshot : invoice.getSnapshots()) {
+			taxLines.put(snapshot.getId(), snapshot.getTaxLines().stream().map(InvoiceResponse::taxLine).toList());
+			feeLines.put(snapshot.getId(), snapshot.getFeeLines().stream().map(InvoiceResponse::feeLine).toList());
+		}
+		return from(invoice, taxLines, feeLines);
+	}
+
+	public static InvoiceResponse from(
+			Invoice invoice,
+			Map<UUID, List<TaxLineResponse>> taxLines,
+			Map<UUID, List<FeeLineResponse>> feeLines) {
+		List<InvoiceTransactionResponse> transactions = invoice.getSnapshots().stream()
+				.map(snapshot -> snapshot(snapshot, taxLines, feeLines))
+				.toList();
 		return new InvoiceResponse(
 				invoice.getId(),
-				invoice.getCurrency().trim(),
-				money(invoice.getTotal()),
-				snapshots.stream().map(InvoiceResponse::snapshot).toList(),
-				taxRollups(snapshots),
-				feeRollups(snapshots),
+				ScaledMoney.currency(invoice.getCurrency()),
+				ScaledMoney.amount(invoice.getTotal()),
+				transactions,
+				taxRollups(transactions),
+				feeRollups(transactions),
 				invoice.getCreatedAt(),
 				invoice.getUpdatedAt());
 	}
 
-	private static InvoiceTransactionResponse snapshot(InvoiceTransactionSnapshot snapshot) {
+	private static InvoiceTransactionResponse snapshot(
+			InvoiceTransactionSnapshot snapshot,
+			Map<UUID, List<TaxLineResponse>> taxLines,
+			Map<UUID, List<FeeLineResponse>> feeLines) {
 		return new InvoiceTransactionResponse(
 				snapshot.getTransactionId(),
 				snapshot.getPosition(),
 				snapshot.getType(),
-				money(snapshot.getTotal()),
-				snapshot.getTaxLines().stream().map(InvoiceResponse::taxLine).toList(),
-				snapshot.getFeeLines().stream().map(InvoiceResponse::feeLine).toList(),
-				snapshot.getMetadata());
+				ScaledMoney.amount(snapshot.getTotal()),
+				taxLines.getOrDefault(snapshot.getId(), List.of()),
+				feeLines.getOrDefault(snapshot.getId(), List.of()),
+				ScaledMoney.metadata(snapshot.getType(), snapshot.getMetadata()));
 	}
 
 	private static TaxLineResponse taxLine(InvoiceTaxLine line) {
@@ -56,11 +73,11 @@ public record InvoiceResponse(
 		return FeeLineResponse.of(line.getName(), line.getAmount());
 	}
 
-	private static List<TaxLineResponse> taxRollups(List<InvoiceTransactionSnapshot> snapshots) {
+	private static List<TaxLineResponse> taxRollups(List<InvoiceTransactionResponse> transactions) {
 		Map<TaxGroup, BigDecimal> sums = new LinkedHashMap<>();
-		for (InvoiceTransactionSnapshot snapshot : snapshots) {
-			for (InvoiceTaxLine line : snapshot.getTaxLines()) {
-				sums.merge(new TaxGroup(line.getName(), rateKey(line.getRate())), line.getAmount(), BigDecimal::add);
+		for (InvoiceTransactionResponse transaction : transactions) {
+			for (TaxLineResponse line : transaction.taxLines()) {
+				sums.merge(new TaxGroup(line.name(), rateKey(line.rate())), line.amount(), BigDecimal::add);
 			}
 		}
 		List<TaxLineResponse> rollups = new ArrayList<>();
@@ -68,11 +85,11 @@ public record InvoiceResponse(
 		return List.copyOf(rollups);
 	}
 
-	private static List<FeeLineResponse> feeRollups(List<InvoiceTransactionSnapshot> snapshots) {
+	private static List<FeeLineResponse> feeRollups(List<InvoiceTransactionResponse> transactions) {
 		Map<String, BigDecimal> sums = new LinkedHashMap<>();
-		for (InvoiceTransactionSnapshot snapshot : snapshots) {
-			for (InvoiceFeeLine line : snapshot.getFeeLines()) {
-				sums.merge(line.getName(), line.getAmount(), BigDecimal::add);
+		for (InvoiceTransactionResponse transaction : transactions) {
+			for (FeeLineResponse line : transaction.feeLines()) {
+				sums.merge(line.name(), line.amount(), BigDecimal::add);
 			}
 		}
 		List<FeeLineResponse> rollups = new ArrayList<>();
@@ -86,10 +103,6 @@ public record InvoiceResponse(
 		}
 		BigDecimal stripped = rate.stripTrailingZeros();
 		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
-	}
-
-	private static BigDecimal money(BigDecimal value) {
-		return value.setScale(2, RoundingMode.HALF_UP);
 	}
 
 	private record TaxGroup(String name, BigDecimal rate) {

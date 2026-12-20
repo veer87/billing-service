@@ -1,7 +1,6 @@
 package com.navan.billingservice.dto;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.navan.billingservice.model.TransactionTaxLine;
@@ -13,12 +12,12 @@ public record TaxLineResponse(String name, BigDecimal rate, BigDecimal amount) {
 		return of(line.getName(), line.getRate(), line.getAmount());
 	}
 
-	static TaxLineResponse of(String name, BigDecimal rate, BigDecimal amount) {
+	public static TaxLineResponse of(String name, BigDecimal rate, BigDecimal amount) {
 		return new TaxLineResponse(name, rate(rate), money(amount));
 	}
 
 	private static BigDecimal money(BigDecimal value) {
-		return value.setScale(2, RoundingMode.HALF_UP);
+		return ScaledMoney.amount(value);
 	}
 
 	private static BigDecimal rate(BigDecimal value) {

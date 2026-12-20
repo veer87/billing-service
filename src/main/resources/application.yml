@@ -24,3 +24,4 @@ spring:
         write-dates-as-timestamps: false
     deserialization:
       fail-on-unknown-properties: false
+      use-big-decimal-for-floats: true

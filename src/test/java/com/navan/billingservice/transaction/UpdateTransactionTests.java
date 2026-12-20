@@ -2,6 +2,7 @@ package com.navan.billingservice.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -66,13 +67,23 @@ class UpdateTransactionTests extends TransactionApiTest {
 		expectPatch(id, objectMapper.createObjectNode().put("type", "hotel"), 400, "invalid_request");
 		expectPatch(id, objectMapper.createObjectNode().put("external_id", "other"), 400, "invalid_request");
 		expectPatch(id, objectMapper.createObjectNode().put("currency", "US"), 400, "invalid_request");
+		expectPatch(id, objectMapper.createObjectNode().put("currency", "E1R"), 400, "invalid_request");
+		expectPatch(id, objectMapper.createObjectNode().put("total", new BigDecimal("220.001")), 400, "invalid_request");
 		ObjectNode badLines = objectMapper.createObjectNode();
 		badLines.putArray("tax_lines").addObject().put("amount", 1);
 
 		expectPatch(id, badLines, 400, "invalid_request");
 		JsonNode stored = getTransaction(id);
 		assertThat(stored.get("total").decimalValue()).isEqualByComparingTo("220.00");
+		assertThat(stored.get("currency").asString()).isEqualTo("EUR");
 		assertThat(stored.get("tax_lines")).hasSize(1);
+	}
+
+	@Test
+	void storesAPatchedCurrencyInUppercase() {
+		JsonNode created = post(fixture("flight"));
+		JsonNode updated = patchTransaction(created.get("id").asString(), objectMapper.createObjectNode().put("currency", "usd"));
+		assertThat(updated.get("currency").asString()).isEqualTo("USD");
 	}
 
 	@Test

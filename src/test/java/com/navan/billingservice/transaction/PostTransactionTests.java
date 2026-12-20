@@ -2,6 +2,7 @@ package com.navan.billingservice.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -111,6 +112,54 @@ class PostTransactionTests extends TransactionApiTest {
 		assertThat(jdbcTemplate.queryForObject("select count(*) from transactions", Integer.class)).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from transaction_tax_lines", Integer.class)).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from transaction_fee_lines", Integer.class)).isEqualTo(1);
+	}
+
+	@Test
+	void rejectsAmountsFinerThanCentsAndRatesLongerThanSixPlaces() {
+		ObjectNode total = (ObjectNode) fixture("flight").deepCopy();
+		total.put("external_id", "fine-total");
+		total.put("total", new BigDecimal("220.001"));
+		expectInvalid(total);
+
+		ObjectNode fare = (ObjectNode) fixture("flight").deepCopy();
+		fare.put("external_id", "fine-fare");
+		((ObjectNode) fare.get("metadata")).put("fare", new BigDecimal("180.001"));
+		expectInvalid(fare);
+
+		ObjectNode extra = (ObjectNode) fixture("hotel").deepCopy();
+		extra.put("external_id", "fine-extra");
+		((ObjectNode) extra.get("metadata").get("extras").get(0)).put("amount", new BigDecimal("18.001"));
+		expectInvalid(extra);
+
+		ObjectNode rate = (ObjectNode) fixture("hotel").deepCopy();
+		rate.put("external_id", "fine-rate");
+		((ObjectNode) rate.get("tax_lines").get(0)).put("rate", new BigDecimal("0.1234567"));
+		expectInvalid(rate);
+
+		assertThat(jdbcTemplate.queryForObject("select count(*) from transactions", Integer.class)).isZero();
+	}
+
+	@Test
+	void storesUppercaseCurrencyAndScaleTwoMoney() {
+		ObjectNode body = (ObjectNode) fixture("flight").deepCopy();
+		body.put("external_id", "lower-currency");
+		body.put("currency", "eur");
+
+		JsonNode created = post(body);
+
+		assertThat(created.get("currency").asString()).isEqualTo("EUR");
+		assertThat(created.get("total").decimalValue().scale()).isEqualTo(2);
+		assertThat(created.get("metadata").get("fare").decimalValue().scale()).isEqualTo(2);
+		assertThat(created.get("fee_lines").get(0).get("amount").decimalValue().scale()).isEqualTo(2);
+	}
+
+	@Test
+	void rejectsCurrencyThatIsNotThreeLetters() {
+		ObjectNode digits = (ObjectNode) fixture("flight").deepCopy();
+		digits.put("external_id", "bad-currency");
+		digits.put("currency", "E1R");
+		expectInvalid(digits);
+		assertThat(jdbcTemplate.queryForObject("select count(*) from transactions", Integer.class)).isZero();
 	}
 
 	@Test

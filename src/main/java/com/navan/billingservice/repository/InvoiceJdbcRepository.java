@@ -7,6 +7,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,8 +71,34 @@ public class InvoiceJdbcRepository {
 		return count == null ? 0 : count;
 	}
 
+	public List<SnapshotTaxLineRow> findTaxLines(List<UUID> snapshotIds) {
+		if (snapshotIds.isEmpty()) {
+			return List.of();
+		}
+		String sql = """
+				SELECT snapshot_id, line_order, name, rate, amount
+				FROM invoice_tax_lines
+				WHERE snapshot_id IN (%s)
+				ORDER BY snapshot_id, line_order
+				""".formatted(placeholders(snapshotIds));
+		return jdbcTemplate.query(sql, this::mapTaxLine, snapshotIds.toArray());
+	}
+
+	public List<SnapshotFeeLineRow> findFeeLines(List<UUID> snapshotIds) {
+		if (snapshotIds.isEmpty()) {
+			return List.of();
+		}
+		String sql = """
+				SELECT snapshot_id, line_order, name, amount
+				FROM invoice_fee_lines
+				WHERE snapshot_id IN (%s)
+				ORDER BY snapshot_id, line_order
+				""".formatted(placeholders(snapshotIds));
+		return jdbcTemplate.query(sql, this::mapFeeLine, snapshotIds.toArray());
+	}
+
 	public List<LockedTransaction> lockAll(List<UUID> ids) {
-		String placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+		String placeholders = placeholders(ids);
 		String sql = """
 				SELECT id, type, currency, total, metadata::text AS metadata
 				FROM transactions
@@ -147,9 +174,30 @@ public class InvoiceJdbcRepository {
 		return new LockedTransaction(
 				rs.getObject("id", UUID.class),
 				rs.getString("type"),
-				rs.getString("currency").trim(),
+				rs.getString("currency").trim().toUpperCase(Locale.ROOT),
 				rs.getBigDecimal("total"),
 				objectMapper.readTree(rs.getString("metadata")));
+	}
+
+	private SnapshotTaxLineRow mapTaxLine(ResultSet rs, int rowNum) throws SQLException {
+		return new SnapshotTaxLineRow(
+				rs.getObject("snapshot_id", UUID.class),
+				rs.getInt("line_order"),
+				rs.getString("name"),
+				rs.getBigDecimal("rate"),
+				rs.getBigDecimal("amount"));
+	}
+
+	private SnapshotFeeLineRow mapFeeLine(ResultSet rs, int rowNum) throws SQLException {
+		return new SnapshotFeeLineRow(
+				rs.getObject("snapshot_id", UUID.class),
+				rs.getInt("line_order"),
+				rs.getString("name"),
+				rs.getBigDecimal("amount"));
+	}
+
+	private String placeholders(List<UUID> ids) {
+		return String.join(", ", Collections.nCopies(ids.size(), "?"));
 	}
 
 	private UUID insertReturning(String sql, Object... args) {

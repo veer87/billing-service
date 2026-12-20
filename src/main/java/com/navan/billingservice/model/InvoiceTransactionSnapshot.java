@@ -57,6 +57,10 @@ public class InvoiceTransactionSnapshot {
 	@BatchSize(size = 50)
 	private List<InvoiceFeeLine> feeLines = new ArrayList<>();
 
+	public UUID getId() {
+		return id;
+	}
+
 	public UUID getTransactionId() {
 		return transactionId;
 	}

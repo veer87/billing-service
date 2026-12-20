@@ -1,5 +1,6 @@
 package com.navan.billingservice.service;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -51,22 +52,26 @@ public class TransactionService {
 
 	@Transactional
 	public TransactionResponse create(CreateTransactionRequest request) {
+		String currency = CurrencyCodes.require(request.currency());
+		BigDecimal total = MoneyRules.money(request.total());
+		List<TaxLineRequest> taxLines = scaleTax(request.taxLines());
+		List<FeeLineRequest> feeLines = scaleFees(request.feeLines());
 		metadataValidator.validate(request.type(), request.metadata());
 		Instant now = Instant.now();
 		Optional<UUID> insertedId = transactionRows.insertHeader(
 				request.externalId(),
 				request.type(),
-				request.currency(),
+				currency,
 				request.occurredAt(),
-				request.total(),
+				total,
 				request.metadata(),
 				now);
 		if (insertedId.isEmpty()) {
 			throw new DuplicateExternalIdException(existingId(request.externalId()));
 		}
 		UUID id = insertedId.get();
-		insertTaxLines(id, request.taxLines());
-		insertFeeLines(id, request.feeLines());
+		insertTaxLines(id, taxLines);
+		insertFeeLines(id, feeLines);
 		return load(id);
 	}
 
@@ -135,6 +140,18 @@ public class TransactionService {
 	private UUID existingId(String externalId) {
 		return transactionRows.findIdByExternalId(externalId)
 				.orElseThrow(() -> new IllegalStateException("duplicate external_id did not match a stored transaction"));
+	}
+
+	private List<TaxLineRequest> scaleTax(List<TaxLineRequest> lines) {
+		return lines.stream()
+				.map(line -> new TaxLineRequest(line.name(), MoneyRules.rate(line.rate()), MoneyRules.money(line.amount())))
+				.toList();
+	}
+
+	private List<FeeLineRequest> scaleFees(List<FeeLineRequest> lines) {
+		return lines.stream()
+				.map(line -> new FeeLineRequest(line.name(), MoneyRules.money(line.amount())))
+				.toList();
 	}
 
 	private void insertTaxLines(UUID transactionId, List<TaxLineRequest> lines) {

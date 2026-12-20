@@ -15,14 +15,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.navan.billingservice.dto.CreateInvoiceRequest;
+import com.navan.billingservice.dto.FeeLineResponse;
 import com.navan.billingservice.dto.InvoiceResponse;
 import com.navan.billingservice.dto.PageResponse;
+import com.navan.billingservice.dto.TaxLineResponse;
 import com.navan.billingservice.exception.InvalidInvoiceException;
 import com.navan.billingservice.exception.InvoiceConflictException;
 import com.navan.billingservice.exception.InvoiceNotFoundException;
 import com.navan.billingservice.exception.TransactionNotFoundException;
 import com.navan.billingservice.model.Invoice;
+import com.navan.billingservice.model.InvoiceTransactionSnapshot;
 import com.navan.billingservice.repository.InvoiceJdbcRepository;
+import com.navan.billingservice.repository.SnapshotFeeLineRow;
+import com.navan.billingservice.repository.SnapshotTaxLineRow;
 
 import jakarta.persistence.EntityManager;
 import com.navan.billingservice.repository.InvoiceRepository;
@@ -135,9 +140,25 @@ public class InvoiceService {
 		for (Invoice invoice : invoices.findByIdIn(ids)) {
 			byId.put(invoice.getId(), invoice);
 		}
+		List<UUID> snapshotIds = new ArrayList<>();
+		for (Invoice invoice : byId.values()) {
+			for (InvoiceTransactionSnapshot snapshot : invoice.getSnapshots()) {
+				snapshotIds.add(snapshot.getId());
+			}
+		}
+		Map<UUID, List<TaxLineResponse>> taxLines = new HashMap<>();
+		for (SnapshotTaxLineRow line : invoiceRows.findTaxLines(snapshotIds)) {
+			taxLines.computeIfAbsent(line.snapshotId(), id -> new ArrayList<>())
+					.add(TaxLineResponse.of(line.name(), line.rate(), line.amount()));
+		}
+		Map<UUID, List<FeeLineResponse>> feeLines = new HashMap<>();
+		for (SnapshotFeeLineRow line : invoiceRows.findFeeLines(snapshotIds)) {
+			feeLines.computeIfAbsent(line.snapshotId(), id -> new ArrayList<>())
+					.add(FeeLineResponse.of(line.name(), line.amount()));
+		}
 		List<InvoiceResponse> items = new ArrayList<>();
 		for (UUID id : ids) {
-			items.add(InvoiceResponse.from(byId.get(id)));
+			items.add(InvoiceResponse.from(byId.get(id), taxLines, feeLines));
 		}
 		return List.copyOf(items);
 	}

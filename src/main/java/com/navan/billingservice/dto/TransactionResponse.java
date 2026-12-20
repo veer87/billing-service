@@ -1,7 +1,6 @@
 package com.navan.billingservice.dto;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -28,18 +27,14 @@ public record TransactionResponse(
 				transaction.getId(),
 				transaction.getType(),
 				transaction.getExternalId(),
-				transaction.getCurrency().trim(),
+				ScaledMoney.currency(transaction.getCurrency()),
 				transaction.getOccurredAt(),
-				money(transaction.getTotal()),
+				ScaledMoney.amount(transaction.getTotal()),
 				transaction.getTaxLines().stream().map(TaxLineResponse::from).toList(),
 				transaction.getFeeLines().stream().map(FeeLineResponse::from).toList(),
-				transaction.getMetadata(),
+				ScaledMoney.metadata(transaction.getType(), transaction.getMetadata()),
 				transaction.getCreatedAt(),
 				transaction.getUpdatedAt());
-	}
-
-	private static BigDecimal money(BigDecimal value) {
-		return value.setScale(2, RoundingMode.HALF_UP);
 	}
 
 }
