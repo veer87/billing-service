@@ -17,8 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.navan.billingservice.dto.CreateInvoiceRequest;
 import com.navan.billingservice.dto.FeeLineResponse;
 import com.navan.billingservice.dto.InvoiceResponse;
+import com.navan.billingservice.dto.MetadataDocuments;
 import com.navan.billingservice.dto.PageResponse;
 import com.navan.billingservice.dto.TaxLineResponse;
+import com.navan.billingservice.dto.metadata.TransactionMetadata;
 import com.navan.billingservice.exception.InvalidInvoiceException;
 import com.navan.billingservice.exception.InvoiceConflictException;
 import com.navan.billingservice.exception.InvoiceNotFoundException;
@@ -26,12 +28,10 @@ import com.navan.billingservice.exception.TransactionNotFoundException;
 import com.navan.billingservice.model.Invoice;
 import com.navan.billingservice.model.InvoiceTransactionSnapshot;
 import com.navan.billingservice.repository.InvoiceJdbcRepository;
-import com.navan.billingservice.repository.SnapshotFeeLineRow;
-import com.navan.billingservice.repository.SnapshotTaxLineRow;
-
-import jakarta.persistence.EntityManager;
 import com.navan.billingservice.repository.InvoiceRepository;
 import com.navan.billingservice.repository.LockedTransaction;
+import com.navan.billingservice.repository.SnapshotFeeLineRow;
+import com.navan.billingservice.repository.SnapshotTaxLineRow;
 
 @Service
 public class InvoiceService {
@@ -40,12 +40,15 @@ public class InvoiceService {
 
 	private final InvoiceRepository invoices;
 
-	private final EntityManager entityManager;
+	private final MetadataDocuments metadataDocuments;
 
-	public InvoiceService(InvoiceJdbcRepository invoiceRows, InvoiceRepository invoices, EntityManager entityManager) {
+	public InvoiceService(
+			InvoiceJdbcRepository invoiceRows,
+			InvoiceRepository invoices,
+			MetadataDocuments metadataDocuments) {
 		this.invoiceRows = invoiceRows;
 		this.invoices = invoices;
-		this.entityManager = entityManager;
+		this.metadataDocuments = metadataDocuments;
 	}
 
 	@Transactional
@@ -58,12 +61,12 @@ public class InvoiceService {
 		Instant now = Instant.now();
 		UUID invoiceId = invoiceRows.insertInvoice(currency, total, now);
 		copySnapshots(invoiceId, ids, locked);
-		return InvoiceResponse.from(load(invoiceId));
+		return response(load(invoiceId));
 	}
 
 	@Transactional(readOnly = true)
 	public InvoiceResponse get(UUID id) {
-		return InvoiceResponse.from(load(id));
+		return response(load(id));
 	}
 
 	@Transactional(readOnly = true)
@@ -86,7 +89,7 @@ public class InvoiceService {
 		invoiceRows.deleteSnapshots(invoiceId);
 		copySnapshots(invoiceId, ids, locked);
 		invoiceRows.updateHeader(invoiceId, currency, total, Instant.now());
-		return InvoiceResponse.from(reload(invoiceId));
+		return response(invoices.findFreshById(invoiceId).orElseThrow(InvoiceNotFoundException::new));
 	}
 
 	@Transactional
@@ -156,17 +159,27 @@ public class InvoiceService {
 			feeLines.computeIfAbsent(line.snapshotId(), id -> new ArrayList<>())
 					.add(FeeLineResponse.of(line.name(), line.amount()));
 		}
+		Map<UUID, TransactionMetadata> metadata = new HashMap<>();
+		for (Invoice invoice : byId.values()) {
+			metadata.putAll(metadata(invoice));
+		}
 		List<InvoiceResponse> items = new ArrayList<>();
 		for (UUID id : ids) {
-			items.add(InvoiceResponse.from(byId.get(id), taxLines, feeLines));
+			items.add(InvoiceResponse.from(byId.get(id), taxLines, feeLines, metadata));
 		}
 		return List.copyOf(items);
 	}
 
-	private Invoice reload(UUID id) {
-		entityManager.flush();
-		entityManager.clear();
-		return load(id);
+	private InvoiceResponse response(Invoice invoice) {
+		return InvoiceResponse.from(invoice, metadata(invoice));
+	}
+
+	private Map<UUID, TransactionMetadata> metadata(Invoice invoice) {
+		Map<UUID, TransactionMetadata> metadata = new LinkedHashMap<>();
+		for (InvoiceTransactionSnapshot snapshot : invoice.getSnapshots()) {
+			metadata.put(snapshot.getId(), metadataDocuments.read(snapshot.getType(), snapshot.getMetadata()));
+		}
+		return metadata;
 	}
 
 	private Map<UUID, LockedTransaction> index(List<LockedTransaction> locked) {

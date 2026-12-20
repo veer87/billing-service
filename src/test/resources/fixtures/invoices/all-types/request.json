@@ -1,0 +1,9 @@
+{
+  "transaction_ids": [
+    "{{flight_id}}",
+    "{{hotel_id}}",
+    "{{rail_id}}",
+    "{{trip_fee_id}}",
+    "{{agent_call_fee_id}}"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "@generated",
+  "type": "navan_fee",
+  "external_id": "fee-4002",
+  "currency": "EUR",
+  "occurred_at": "2026-03-02T11:00:00Z",
+  "total": 15.00,
+  "tax_lines": [],
+  "fee_lines": [],
+  "metadata": {
+    "fee_kind": "agent_call_fee",
+    "description": "Agent call fee"
+  },
+  "created_at": "@generated",
+  "updated_at": "@generated"
+}

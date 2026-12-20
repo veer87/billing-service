@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-import tools.jackson.databind.JsonNode;
+import com.navan.billingservice.dto.metadata.TransactionMetadata;
 
 public record UpdateTransactionRequest(
 		String currency,
@@ -12,7 +12,7 @@ public record UpdateTransactionRequest(
 		BigDecimal total,
 		List<TaxLineRequest> taxLines,
 		List<FeeLineRequest> feeLines,
-		JsonNode metadata,
+		TransactionMetadata metadata,
 		boolean currencyPresent,
 		boolean occurredAtPresent,
 		boolean totalPresent,

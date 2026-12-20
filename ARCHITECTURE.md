@@ -55,7 +55,7 @@ Live rows and snapshot rows are separate. Editing a transaction does not update 
 
 Flight coupons, hotel address and extras, rail legs, and Navan fee kinds do not share a shape. Every read returns the whole document. A table per type would add joins the API never filters on. One JSON document for tax and fee lines would make line order, a null rate, and rollup grouping harder to constrain, so those lines stay relational.
 
-The metadata object has no type tag. The sibling `type` column (`flight`, `hotel`, `rail`, `navan_fee`) selects which required fields to check. After that check, the submitted object is stored. Extra address properties and an extra's `amount`, when the client sent them, remain in the document and come back on `GET`. Hotel extras, including breakfast, stay inside hotel metadata. They are not fee rows and they are not part of the fee rollup.
+The metadata object has no type tag. The sibling `type` column (`flight`, `hotel`, `rail`, `navan_fee`) selects the closed schema. After the declared fields pass the rules, that schema is what is stored. A property that is not declared on the schema is `400` and is not stored. Hotel extras, including breakfast, stay inside hotel metadata. They are not fee rows and they are not part of the fee rollup. A submitted extra `amount` is stored when that declared field is sent.
 
 ### transactions
 
@@ -157,11 +157,11 @@ Copies of the live lines at invoice write time. They hang off the snapshot, not 
 Stored on `transactions.metadata` and copied onto `invoice_transaction_snapshots.metadata`.
 
 - **flight:** `origin`, `destination`, `fare`, `coupons[]`. Each coupon has `flight_number`, `from`, `to`, `departure`, `arrival`, and optional `carrier`.
-- **hotel:** `name`, `address` with at least `street`, `city`, and `country`, `check_in`, `check_out`, `nights`, `room_rate_per_night`, optional `extras`. Further address properties are kept. Each extra has `name` and, when sent, `amount`.
+- **hotel:** `name`, `address` (`street`, `city`, `country`, optional `postal_code`), `check_in`, `check_out`, `nights`, `room_rate_per_night`, optional `extras`. Each extra has `name` and, when sent, `amount`.
 - **rail:** `legs[]`. Each leg has `origin`, `destination`, `departure`, `arrival`, and optional `train_number` and `class`. One rail transaction holds every leg of a journey with a train change.
 - **navan_fee:** `fee_kind` of `trip_fee` or `agent_call_fee`, optional `description` and `related_external_id`.
 
-Unknown `type`, unknown `fee_kind`, empty metadata, or a missing required field is `400` before insert.
+Unknown `type`, unknown `fee_kind`, empty metadata, a missing required field, or a property that is not declared on that type's metadata is `400` before insert.
 
 ### Invoice writes
 
@@ -169,7 +169,7 @@ Unknown `type`, unknown `fee_kind`, empty metadata, or a missing required field 
 
 Create and patch copy `type`, `total`, `metadata`, tax lines, and fee lines into the snapshot tables in one database transaction, then set `invoices.currency` and `invoices.total` from the copied totals. Patch deletes the previous snapshot rows for that invoice, and their copied lines, and inserts the replacement before commit. A missing id returns `404`. A mixed currency or a repeated id returns `409`, and the previous snapshots stay.
 
-`PATCH /transactions/{id}` may change `currency`, `occurred_at`, `total`, `tax_lines`, `fee_lines`, and `metadata`. It does not change `type` or `external_id`; sending either is `400`. An omitted field stays. A present `tax_lines` or `fee_lines` array replaces that collection, including `[]`. A present `metadata` object is checked against the stored `type`, using the same required-field rules as create, and then replaces the document. The stored `type` stays immutable, so the check uses that column rather than a type in the body. Extra submitted properties are still stored. An empty metadata object is `400`, and nothing is written. `DELETE /transactions/{id}` removes the transaction and its tax and fee lines. If any snapshot references that id, both patch and delete return `409` and write nothing. Transaction and invoice delete return `204` with no body.
+`PATCH /transactions/{id}` may change `currency`, `occurred_at`, `total`, `tax_lines`, `fee_lines`, and `metadata`. It does not change `type` or `external_id`; sending either is `400`. An omitted field stays. A present `tax_lines` or `fee_lines` array replaces that collection, including `[]`. A present `metadata` object is checked against the stored `type`, using the same required-field rules as create, and then replaces the document. The stored `type` stays immutable, so the check uses that column rather than a type in the body. A property that is not declared for that type is `400`, and nothing is written. An empty metadata object is `400`, and nothing is written. `DELETE /transactions/{id}` removes the transaction and its tax and fee lines. If any snapshot references that id, both patch and delete return `409` and write nothing. Transaction and invoice delete return `204` with no body.
 
 Replacing an invoice's ids drops omitted members from that invoice only. If no other snapshot still points at a dropped transaction, a later patch or delete of it succeeds. Deleting the invoice does the same for every member that is not on another invoice.
 
@@ -201,7 +201,7 @@ Line entities extend a `@MappedSuperclass`. The parent `@ManyToOne` lives only o
 - `TransactionTaxLine` and `TransactionFeeLine` point at `Transaction`
 - `InvoiceTaxLine` and `InvoiceFeeLine` point at `InvoiceTransactionSnapshot`
 
-`Transaction.metadata` and `InvoiceTransactionSnapshot.metadata` are stored with `@JdbcTypeCode(SqlTypes.JSON)`. The column holds the submitted object. `MetadataMapper` switches on `type`, checks the object against the matching record, and does not replace the stored JSON with a closed record that would drop extra properties. On read, `GET` returns that stored object.
+`Transaction.metadata` and `InvoiceTransactionSnapshot.metadata` are stored with `@JdbcTypeCode(SqlTypes.JSON)`. The column holds the closed metadata model for the transaction type. `MetadataValidator` checks the request DTO and writes that model. A property absent from the DTO is rejected. On read, `GET` returns that stored object.
 
 ```mermaid
 classDiagram

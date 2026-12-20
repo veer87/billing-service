@@ -42,11 +42,18 @@ Do not add authentication, a UI, Redis, or Kafka.
 - Use database pagination and indexes for list endpoints. Do not load an entire table to paginate in application memory.
 - Avoid N+1 queries when loading transaction or invoice lists. Fetch related data deliberately and verify the query shape.
 - Preserve all supported request fields through persistence and GET responses, including nested metadata and line items.
-- Add or update tests for behavior changes, especially validation, duplicate handling, concurrency, invoice snapshots, and update/delete rules.
-- Keep tests deterministic. Use the provided fixtures for the required transaction and invoice scenarios.
 - Do not add dependencies, infrastructure, or abstractions without a clear need for this MVP.
 - Do not commit secrets, local database files, build output, or generated files.
 - Before finishing, run the project test command and report the result. Do not claim tests passed unless they were run.
+
+## Tests
+
+- Run tests with `./mvnw test`. JaCoCo must keep line coverage of `com.navan.billingservice` at or above 80%. Do not lower the check or exclude production code to pass it.
+- Put unit tests under `src/test/java/com/navan/billingservice/`, named for the class they cover. Unit tests call the class directly. Use mocks only for repositories. Do not start PostgreSQL, Spring, or Testcontainers for money, currency, paging, metadata, patch parsing, exception mapping, or service rules.
+- Keep API behavior in the existing Testcontainers tests: `TransactionBehaviorTests` and `InvoiceBehaviorTests`, sharing `TransactionApiTest` and `PostgresTestConfiguration`. Cover persistence, HTTP status codes, and concurrency there. Do not mock SQL.
+- Add or update tests for behavior changes, especially validation, duplicate handling, concurrency, invoice snapshots, and update/delete rules.
+- Keep tests deterministic. Use the JSON fixtures under `src/test/resources/fixtures` for the required transaction and invoice scenarios. Compare money with `BigDecimal`, not `double`.
+- Do not claim tests passed unless `./mvnw test` was run.
 
 ## Layer responsibilities
 
@@ -64,6 +71,7 @@ Do not add authentication, a UI, Redis, or Kafka.
 - Put transaction boundaries on service operations that perform multiple related database writes.
 - Enforce duplicate, billed-transaction, currency, and invoice snapshot rules here, backed by database constraints where appropriate.
 - Do not return persistence entities directly from service methods used by controllers; map to response DTOs at a clear boundary.
+- Do not take an `EntityManager` or flush or clear the persistence context. Ask a repository for a fresh read after writes in the same transaction.
 - Keep each service focused on one domain responsibility.
 
 ### Repository layer
@@ -74,5 +82,6 @@ Do not add authentication, a UI, Redis, or Kafka.
 - Do not put business decisions or HTTP status handling in repositories.
 - Fetch related data deliberately to avoid N+1 queries.
 - Use database constraints for invariants such as `external_id` uniqueness and snapshot relationships.
+- After writes in the same transaction, refresh the persistence context in the repository so a later read sees those rows.
 
 

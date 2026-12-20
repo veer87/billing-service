@@ -22,6 +22,7 @@ import com.navan.billingservice.exception.BilledTransactionException;
 import com.navan.billingservice.exception.DuplicateExternalIdException;
 import com.navan.billingservice.exception.TransactionNotFoundException;
 import com.navan.billingservice.model.Transaction;
+import com.navan.billingservice.model.metadata.TransactionMetadata;
 import com.navan.billingservice.repository.TransactionColumnUpdate;
 import com.navan.billingservice.repository.TransactionJdbcRepository;
 import com.navan.billingservice.repository.TransactionRepository;
@@ -56,7 +57,7 @@ public class TransactionService {
 		BigDecimal total = MoneyRules.money(request.total());
 		List<TaxLineRequest> taxLines = scaleTax(request.taxLines());
 		List<FeeLineRequest> feeLines = scaleFees(request.feeLines());
-		metadataValidator.validate(request.type(), request.metadata());
+		TransactionMetadata metadata = metadataValidator.toModel(request.type(), request.metadata());
 		Instant now = Instant.now();
 		Optional<UUID> insertedId = transactionRows.insertHeader(
 				request.externalId(),
@@ -64,7 +65,7 @@ public class TransactionService {
 				currency,
 				request.occurredAt(),
 				total,
-				request.metadata(),
+				metadata,
 				now);
 		if (insertedId.isEmpty()) {
 			throw new DuplicateExternalIdException(existingId(request.externalId()));
@@ -93,10 +94,10 @@ public class TransactionService {
 		if (transactionRows.referencedBySnapshot(id)) {
 			throw new BilledTransactionException();
 		}
-		UpdateTransactionRequest request = patches.parse(body);
-		if (request.metadataPresent()) {
-			metadataValidator.validate(type, request.metadata());
-		}
+		UpdateTransactionRequest request = patches.parse(body, type);
+		TransactionMetadata metadata = request.metadataPresent()
+				? metadataValidator.toModel(type, request.metadata())
+				: null;
 		boolean linesChanged = request.taxLinesPresent() || request.feeLinesPresent();
 		boolean columnsChanged = request.currencyPresent()
 				|| request.occurredAtPresent()
@@ -107,7 +108,7 @@ public class TransactionService {
 					request.currency(),
 					request.occurredAt(),
 					request.total(),
-					request.metadata(),
+					metadata,
 					request.currencyPresent(),
 					request.occurredAtPresent(),
 					request.totalPresent(),

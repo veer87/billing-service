@@ -20,9 +20,12 @@ class BillingServiceApplicationTests {
 	@Test
 	void contextLoadsAndFlywayAppliesSchema() {
 		Integer applied = jdbcTemplate.queryForObject(
-				"select count(*) from flyway_schema_history where version = '1' and success = true",
+				"""
+				select count(*) from flyway_schema_history
+				where version in ('1', '2') and success = true
+				""",
 				Integer.class);
-		assertThat(applied).isEqualTo(1);
+		assertThat(applied).isEqualTo(2);
 
 		Integer tables = jdbcTemplate.queryForObject(
 				"""

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.navan.billingservice.dto.metadata.TransactionMetadata;
 import com.navan.billingservice.model.Invoice;
 import com.navan.billingservice.model.InvoiceFeeLine;
 import com.navan.billingservice.model.InvoiceTaxLine;
@@ -23,22 +24,23 @@ public record InvoiceResponse(
 		Instant createdAt,
 		Instant updatedAt) {
 
-	public static InvoiceResponse from(Invoice invoice) {
+	public static InvoiceResponse from(Invoice invoice, Map<UUID, TransactionMetadata> metadata) {
 		Map<UUID, List<TaxLineResponse>> taxLines = new LinkedHashMap<>();
 		Map<UUID, List<FeeLineResponse>> feeLines = new LinkedHashMap<>();
 		for (InvoiceTransactionSnapshot snapshot : invoice.getSnapshots()) {
 			taxLines.put(snapshot.getId(), snapshot.getTaxLines().stream().map(InvoiceResponse::taxLine).toList());
 			feeLines.put(snapshot.getId(), snapshot.getFeeLines().stream().map(InvoiceResponse::feeLine).toList());
 		}
-		return from(invoice, taxLines, feeLines);
+		return from(invoice, taxLines, feeLines, metadata);
 	}
 
 	public static InvoiceResponse from(
 			Invoice invoice,
 			Map<UUID, List<TaxLineResponse>> taxLines,
-			Map<UUID, List<FeeLineResponse>> feeLines) {
+			Map<UUID, List<FeeLineResponse>> feeLines,
+			Map<UUID, TransactionMetadata> metadata) {
 		List<InvoiceTransactionResponse> transactions = invoice.getSnapshots().stream()
-				.map(snapshot -> snapshot(snapshot, taxLines, feeLines))
+				.map(snapshot -> snapshot(snapshot, taxLines, feeLines, metadata))
 				.toList();
 		return new InvoiceResponse(
 				invoice.getId(),
@@ -54,7 +56,8 @@ public record InvoiceResponse(
 	private static InvoiceTransactionResponse snapshot(
 			InvoiceTransactionSnapshot snapshot,
 			Map<UUID, List<TaxLineResponse>> taxLines,
-			Map<UUID, List<FeeLineResponse>> feeLines) {
+			Map<UUID, List<FeeLineResponse>> feeLines,
+			Map<UUID, TransactionMetadata> metadata) {
 		return new InvoiceTransactionResponse(
 				snapshot.getTransactionId(),
 				snapshot.getPosition(),
@@ -62,7 +65,7 @@ public record InvoiceResponse(
 				ScaledMoney.amount(snapshot.getTotal()),
 				taxLines.getOrDefault(snapshot.getId(), List.of()),
 				feeLines.getOrDefault(snapshot.getId(), List.of()),
-				ScaledMoney.metadata(snapshot.getType(), snapshot.getMetadata()));
+				metadata.get(snapshot.getId()));
 	}
 
 	private static TaxLineResponse taxLine(InvoiceTaxLine line) {

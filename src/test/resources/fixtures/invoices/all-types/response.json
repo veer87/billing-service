@@ -1,0 +1,125 @@
+{
+  "id": "@generated",
+  "currency": "EUR",
+  "total": 685.70,
+  "transactions": [
+    {
+      "transaction_id": "@generated",
+      "position": 0,
+      "type": "flight",
+      "total": 220.00,
+      "tax_lines": [
+        { "name": "Airport tax", "amount": 15.00 }
+      ],
+      "fee_lines": [
+        { "name": "YQ", "amount": 25.00 }
+      ],
+      "metadata": {
+        "origin": "DUB",
+        "destination": "LHR",
+        "fare": 180.00,
+        "coupons": [
+          {
+            "flight_number": "EI152",
+            "carrier": "EI",
+            "from": "DUB",
+            "to": "LHR",
+            "departure": "2026-03-15T07:40:00Z",
+            "arrival": "2026-03-15T09:05:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "transaction_id": "@generated",
+      "position": 1,
+      "type": "hotel",
+      "total": 331.70,
+      "tax_lines": [
+        { "name": "VAT", "rate": 0.07, "amount": 21.70 }
+      ],
+      "fee_lines": [],
+      "metadata": {
+        "name": "Hotel Bristol",
+        "address": {
+          "street": "1 Place Vendome",
+          "city": "Paris",
+          "country": "FR",
+          "postal_code": "75001"
+        },
+        "check_in": "2026-03-15",
+        "check_out": "2026-03-17",
+        "nights": 2,
+        "room_rate_per_night": 155.00,
+        "extras": [
+          { "name": "Breakfast", "amount": 18.00 }
+        ]
+      }
+    },
+    {
+      "transaction_id": "@generated",
+      "position": 2,
+      "type": "rail",
+      "total": 94.00,
+      "tax_lines": [],
+      "fee_lines": [
+        { "name": "Booking fee", "amount": 4.00 }
+      ],
+      "metadata": {
+        "legs": [
+          {
+            "origin": "Paris",
+            "destination": "Lyon",
+            "departure": "2026-03-18T08:00:00Z",
+            "arrival": "2026-03-18T10:00:00Z",
+            "train_number": "TGV6601",
+            "class": "standard"
+          },
+          {
+            "origin": "Lyon",
+            "destination": "Marseille",
+            "departure": "2026-03-18T10:40:00Z",
+            "arrival": "2026-03-18T12:10:00Z",
+            "train_number": "TGV6615",
+            "class": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "transaction_id": "@generated",
+      "position": 3,
+      "type": "navan_fee",
+      "total": 25.00,
+      "tax_lines": [],
+      "fee_lines": [],
+      "metadata": {
+        "fee_kind": "trip_fee",
+        "description": "Trip fee",
+        "related_external_id": "flt-1001"
+      }
+    },
+    {
+      "transaction_id": "@generated",
+      "position": 4,
+      "type": "navan_fee",
+      "total": 15.00,
+      "tax_lines": [],
+      "fee_lines": [],
+      "metadata": {
+        "fee_kind": "agent_call_fee",
+        "description": "Agent call fee"
+      }
+    }
+  ],
+  "tax_rollups": [
+    { "name": "Airport tax", "amount": 15.00 },
+    { "name": "VAT", "rate": 0.07, "amount": 21.70 }
+  ],
+  "fee_rollups": [
+    { "name": "YQ", "amount": 25.00 },
+    { "name": "Booking fee", "amount": 4.00 }
+  ],
+  "created_at": "@generated",
+  "updated_at": "@generated"
+}

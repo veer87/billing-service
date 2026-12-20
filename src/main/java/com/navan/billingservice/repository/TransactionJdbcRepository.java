@@ -11,7 +11,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import tools.jackson.databind.JsonNode;
+import com.navan.billingservice.model.metadata.TransactionMetadata;
+
 import tools.jackson.databind.ObjectMapper;
 
 @Repository
@@ -32,7 +33,7 @@ public class TransactionJdbcRepository {
 			String currency,
 			Instant occurredAt,
 			BigDecimal total,
-			JsonNode metadata,
+			TransactionMetadata metadata,
 			Instant now) {
 		Timestamp timestamp = Timestamp.from(now);
 		List<UUID> ids = jdbcTemplate.query(

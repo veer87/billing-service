@@ -1,0 +1,39 @@
+{
+  "id": "@generated",
+  "currency": "EUR",
+  "total": 331.70,
+  "transactions": [
+    {
+      "transaction_id": "@generated",
+      "position": 0,
+      "type": "hotel",
+      "total": 331.70,
+      "tax_lines": [
+        { "name": "VAT", "rate": 0.07, "amount": 21.70 }
+      ],
+      "fee_lines": [],
+      "metadata": {
+        "name": "Hotel Bristol",
+        "address": {
+          "street": "1 Place Vendome",
+          "city": "Paris",
+          "country": "FR",
+          "postal_code": "75001"
+        },
+        "check_in": "2026-03-15",
+        "check_out": "2026-03-17",
+        "nights": 2,
+        "room_rate_per_night": 155.00,
+        "extras": [
+          { "name": "Breakfast", "amount": 18.00 }
+        ]
+      }
+    }
+  ],
+  "tax_rollups": [
+    { "name": "VAT", "rate": 0.07, "amount": 21.70 }
+  ],
+  "fee_rollups": [],
+  "created_at": "@generated",
+  "updated_at": "@generated"
+}

@@ -9,6 +9,7 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 
 import com.navan.billingservice.dto.FeeLineRequest;
+import com.navan.billingservice.dto.MetadataDocuments;
 import com.navan.billingservice.dto.TaxLineRequest;
 import com.navan.billingservice.dto.UpdateTransactionRequest;
 import com.navan.billingservice.exception.InvalidTransactionException;
@@ -18,7 +19,13 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class TransactionPatchParser {
 
-	public UpdateTransactionRequest parse(JsonNode body) {
+	private final MetadataDocuments metadataDocuments;
+
+	public TransactionPatchParser(MetadataDocuments metadataDocuments) {
+		this.metadataDocuments = metadataDocuments;
+	}
+
+	public UpdateTransactionRequest parse(JsonNode body, String type) {
 		if (body == null || !body.isObject()) {
 			throw new InvalidTransactionException("body must be an object");
 		}
@@ -37,7 +44,7 @@ public class TransactionPatchParser {
 				totalPresent ? money(body.get("total"), "total") : null,
 				taxLinesPresent ? taxLines(body.get("tax_lines")) : null,
 				feeLinesPresent ? feeLines(body.get("fee_lines")) : null,
-				metadataPresent ? body.get("metadata") : null,
+				metadataPresent ? metadataDocuments.read(type, body.get("metadata")) : null,
 				currencyPresent,
 				occurredAtPresent,
 				totalPresent,

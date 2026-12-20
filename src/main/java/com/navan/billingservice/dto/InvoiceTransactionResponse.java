@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-import tools.jackson.databind.JsonNode;
+import com.navan.billingservice.dto.metadata.TransactionMetadata;
 
 public record InvoiceTransactionResponse(
 		UUID transactionId,
@@ -13,5 +13,5 @@ public record InvoiceTransactionResponse(
 		BigDecimal total,
 		List<TaxLineResponse> taxLines,
 		List<FeeLineResponse> feeLines,
-		JsonNode metadata) {
+		TransactionMetadata metadata) {
 }

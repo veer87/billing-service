@@ -1,0 +1,23 @@
+{
+  "type": "rail",
+  "external_id": "rail-usd",
+  "currency": "USD",
+  "occurred_at": "2026-03-16T09:00:00Z",
+  "total": 94.00,
+  "tax_lines": [],
+  "fee_lines": [
+    { "name": "Booking fee", "amount": 4.00 }
+  ],
+  "metadata": {
+    "legs": [
+      {
+        "origin": "Paris",
+        "destination": "Lyon",
+        "departure": "2026-03-18T08:00:00Z",
+        "arrival": "2026-03-18T10:00:00Z",
+        "train_number": "TGV6601",
+        "class": "standard"
+      }
+    ]
+  }
+}
