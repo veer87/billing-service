@@ -9,11 +9,12 @@ This PRD follows the supplied take-home problem statement and fixtures. It does 
 ## 2. Technology and Local Setup
 
 - Java 21 with Spring Boot and Maven.
-- PostgreSQL for persistent storage.
+- Persistent storage in one of SQLite, PostgreSQL, MySQL, or file-backed H2. Transactions and invoices must survive a process restart. An in-memory-only store is not allowed.
+- `ARCHITECTURE.md` names the chosen database and explains why, including how its constraints, transactions, and column types meet the duplicate, snapshot, and list rules.
 - Flyway migrations for creating and evolving the schema.
-- Docker Compose to start the API and database together with one command: `docker compose up --build`.
-- A named Docker volume for PostgreSQL data.
-- `BigDecimal` for monetary values.
+- Docker Compose starts the API and its database with one command: `docker compose up --build`. The compose shape for the chosen engine, including any volume that keeps data across container restarts, is part of that architecture decision.
+- HTTP handling, transaction persistence, duplicate handling, and invoice snapshot and rollup logic live in separate reviewable components: `controller`, `service`, and `repository`. One class that owns all of those responsibilities is not a complete solution.
+- Monetary values use `BigDecimal`. JSON money values use scale 2. Stored amounts keep at least 4 decimal places of precision. Tax rates keep at least 6 decimal places and are grouping labels; they are not applied again to a base. The column type that provides that precision is recorded with the database decision in `ARCHITECTURE.md`.
 
 ## 3. Transactions
 
@@ -52,7 +53,13 @@ Unknown transaction types and unknown Navan fee kinds return `400 Bad Request`. 
 - `GET /transactions/{id}` returns the stored transaction, including its metadata, tax lines, and fee lines. Return `404` if it does not exist.
 - `PATCH /transactions/{id}` updates supported fields. Return `404` if it does not exist. If it is on any invoice, return `409 Conflict` and persist no changes.
 - `DELETE /transactions/{id}` returns `404` if it does not exist. If it is on any invoice, return `409` and delete nothing. Otherwise delete the transaction and its associated tax and fee lines atomically.
-- `GET /transactions` returns a database-paginated list. The default page size is 50 and the maximum is 100. Do not load the full table to paginate in application memory.
+- `GET /transactions` returns a database-paginated list. Do not load the full table to paginate in application memory.
+  - Query parameters are `limit` and `offset`.
+  - An omitted `limit` defaults to 50. A `limit` outside 1–100, including `0` and `1000`, returns `400`.
+  - An omitted `offset` defaults to 0. A negative `offset` returns `400`.
+  - Pagination uses SQL `LIMIT`/`OFFSET`.
+  - The response is `{ items, limit, offset, total }`. `items` are full transaction resources. `total` is a separate count of matching rows.
+  - Order is `occurred_at DESC, id DESC`.
 
 ## 4. Duplicate Identity
 
@@ -84,7 +91,7 @@ The invoice must use persisted transaction data when created. Its saved snapshot
 
 - `PATCH /invoices/{id}` replaces the invoice’s transaction IDs and rebuilds the snapshot from the current stored transactions in one atomic write. Return `404` if the invoice or a requested transaction is missing; return `409` for mixed currencies.
 - `DELETE /invoices/{id}` deletes the invoice and its snapshot lines, but preserves the transactions.
-- `GET /invoices` returns a database-paginated list with a default page size of 50 and a maximum of 100.
+- `GET /invoices` uses the same `limit` and `offset` contract as `GET /transactions`. An omitted `limit` defaults to 50. A `limit` outside 1–100, including `0` and `1000`, returns `400`. An omitted `offset` defaults to 0. A negative `offset` returns `400`. Pagination uses SQL `LIMIT`/`OFFSET`. The response is `{ items, limit, offset, total }`. `items` are full invoice resources. `total` is a separate count of matching rows. Order is `created_at DESC, id DESC`. Do not load the full table to paginate in application memory.
 - Overlapping invoice updates or deletes must remain atomic and must not leave partial snapshot lines.
 
 ## 6. Data Model
@@ -125,11 +132,11 @@ After invoice creation, changing the stored flight total must not change the inv
 
 ## 8. Persistence and Volume
 
-- Use PostgreSQL; do not store transactions or invoices in process memory.
-- Enforce `external_id` uniqueness with a database constraint.
+- Persist transactions and invoices in SQLite, PostgreSQL, MySQL, or file-backed H2. Stored data must survive a process restart.
+- Enforce `external_id` uniqueness with a database constraint. Uniqueness, indexes, database pagination, and atomic multi-row writes are required on whichever engine is used.
 - Add indexes for transaction and invoice ID lookups, invoice membership checks by transaction ID, and list queries.
 - Apply pagination in database queries. Never return an unbounded transaction or invoice list.
-- Document in `ARCHITECTURE.md` what is likely to fail first under concurrent duplicate POSTs, overlapping updates, and large list traffic, and how constraints, transactions, indexes, and pagination address it.
+- Document in `ARCHITECTURE.md` which database was chosen and why, including how its constraints, transactions, and types meet the duplicate, snapshot, and list rules. Also document what is likely to fail first under concurrent duplicate POSTs, overlapping updates, and large list traffic, and how constraints, transactions, indexes, and pagination address it.
 
 ## 9. Required Tests
 
@@ -142,16 +149,22 @@ Automated tests must cover the acceptance criteria from the supplied brief, incl
 5. Mixed-currency invoice returns `409`.
 6. PATCH and DELETE of a billed transaction return `409` and leave data unchanged.
 7. Invoice deletion removes the invoice but preserves its transactions.
-8. Transaction list defaults to 50 items and handles `limit=1000` by rejecting or capping it at 100.
+8. Both list endpoints default to 50 items. `limit=1000` and a negative `offset` return `400`.
+9. `PATCH /invoices/{id}` replaces the transaction IDs and rebuilds the snapshot from the current stored transactions. A missing transaction ID returns `404` and leaves the invoice unchanged. Mixed currencies return `409` and leave the invoice unchanged.
 
 Use HTTP-level tests where practical. The README must give one command to run the tests.
 
 ## 10. Deliverables
 
-- Java/Spring application, PostgreSQL configuration, Dockerfile, and Docker Compose setup.
+- Java/Spring application, configuration for the chosen database, Dockerfile, and Docker Compose setup.
 - Flyway migrations.
 - Automated tests for the required behavior.
-- `README.md` with one-command startup, shutdown and database reset instructions, one test command, and example curls for the required transaction and invoice endpoints.
-- `ARCHITECTURE.md` explaining data modeling, duplicate handling, invoice snapshots, indexes, pagination, and high-volume considerations.
+- `README.md` with one-command startup, shutdown and database reset instructions, one test command, and example curls for:
+  - each transaction type: flight, hotel, rail, trip fee, and agent call fee
+  - duplicate transaction creation
+  - transaction get, list, patch, and delete
+  - invoice create, get, list, patch, and delete
+  - the invoiced-transaction `409` cases for transaction patch and delete
+- `ARCHITECTURE.md` explaining the chosen database and why, data modeling, duplicate handling, invoice snapshots, indexes, pagination, and high-volume considerations.
 
-Do not implement authentication, UI, receipt upload, OCR, auto-itemization, PDF generation, payments, live booking integrations, Redis, or Kafka.
+Do not implement authentication, UI, receipt upload, OCR, auto-itemization, PDF generation, payments, live booking integrations, Redis, or Kafka. Invoice lines and rollups are computed from stored transaction data and must not be generated by calling an LLM at invoice create or GET time.
