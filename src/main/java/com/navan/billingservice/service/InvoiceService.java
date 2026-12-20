@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +38,8 @@ import com.navan.billingservice.repository.SnapshotTaxLineRow;
 @Service
 public class InvoiceService {
 
+	private static final Logger log = LoggerFactory.getLogger(InvoiceService.class);
+
 	private final InvoiceJdbcRepository invoiceRows;
 
 	private final InvoiceRepository invoices;
@@ -60,6 +64,7 @@ public class InvoiceService {
 		BigDecimal total = sumTotals(ids, locked);
 		Instant now = Instant.now();
 		UUID invoiceId = invoiceRows.insertInvoice(currency, total, now);
+		log.debug("operation=invoice.create resourceId={}", invoiceId);
 		copySnapshots(invoiceId, ids, locked);
 		return response(load(invoiceId));
 	}
@@ -78,6 +83,7 @@ public class InvoiceService {
 
 	@Transactional
 	public InvoiceResponse replace(UUID invoiceId, CreateInvoiceRequest request) {
+		log.debug("operation=invoice.replace resourceId={}", invoiceId);
 		List<UUID> ids = memberIds(request);
 		rejectDuplicates(ids);
 		if (!invoiceRows.lockInvoice(invoiceId)) {
@@ -94,6 +100,7 @@ public class InvoiceService {
 
 	@Transactional
 	public void delete(UUID id) {
+		log.debug("operation=invoice.delete resourceId={}", id);
 		if (!invoiceRows.lockInvoice(id)) {
 			throw new InvoiceNotFoundException();
 		}

@@ -25,3 +25,23 @@ spring:
     deserialization:
       fail-on-unknown-properties: false
       use-big-decimal-for-floats: true
+
+billing:
+  openapi:
+    enabled: true
+
+springdoc:
+  api-docs:
+    enabled: true
+  paths-to-match: /__none__/**
+  swagger-ui:
+    enabled: true
+    url: /billing-service.yaml
+    disable-swagger-default-url: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%X{requestId:-}] %logger{36} : %m%n"
+    file: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%X{requestId:-}] %logger{36} : %m%n"
+  level:
+    org.hibernate.orm.jdbc.bind: OFF

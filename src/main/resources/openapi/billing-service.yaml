@@ -1,0 +1,792 @@
+openapi: 3.0.3
+info:
+  title: Billing service
+  version: v1
+  description: >
+    HTTP API for travel transactions and invoices. An invoice stores snapshots,
+    so a later transaction edit does not change a billed invoice.
+tags:
+  - name: transactions
+    description: Stored travel transactions. A billed transaction cannot be patched or deleted.
+  - name: invoices
+    description: Invoices copy transactions into snapshots. Later edits to a transaction do not change the invoice.
+paths:
+  /transactions:
+    post:
+      tags: [transactions]
+      summary: Create a transaction
+      description: >
+        Stores a transaction and its tax and fee lines. A repeated external_id
+        returns the existing id and does not change the stored row, even when
+        the body differs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransactionRequest'
+            examples:
+              flight:
+                $ref: '#/components/examples/FlightTransaction'
+      responses:
+        '201':
+          description: The transaction was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          description: external_id is already stored. The stored row is left unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                duplicate_external_id:
+                  $ref: '#/components/examples/DuplicateExternalId'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [transactions]
+      summary: List transactions
+      description: >
+        Returns a page ordered for display. limit defaults to 50 and must be
+        from 1 to 100. offset defaults to 0 and must be zero or greater.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: One page of transactions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /transactions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TransactionId'
+    get:
+      tags: [transactions]
+      summary: Get a transaction
+      responses:
+        '200':
+          description: The stored transaction, including metadata and lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [transactions]
+      summary: Update an unbilled transaction
+      description: >
+        Changes only the fields present in the body. type and external_id
+        cannot be sent. A transaction that is on any invoice is left unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionPatch'
+      responses:
+        '200':
+          description: The updated transaction.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '400':
+          description: >
+            The body is not an object, type or external_id was sent, or a
+            present field is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                invalid_request:
+                  $ref: '#/components/examples/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The transaction is on an invoice. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                billed_transaction:
+                  $ref: '#/components/examples/BilledTransaction'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [transactions]
+      summary: Delete an unbilled transaction
+      description: >
+        Deletes the transaction and its tax and fee lines. A transaction that
+        is on any invoice is left in place.
+      responses:
+        '204':
+          description: The transaction and its lines were deleted.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The transaction is on an invoice. Nothing was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                billed_transaction:
+                  $ref: '#/components/examples/BilledTransaction'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /invoices:
+    post:
+      tags: [invoices]
+      summary: Create an invoice
+      description: >
+        Copies the requested transactions into snapshots. Send transaction_id
+        or transaction_ids, not both. Every id must exist. All transactions
+        must use one currency. A repeated id is rejected and is not collapsed.
+        external_id does not make invoice create idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '201':
+          description: The invoice and its snapshots were stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          description: A requested transaction does not exist. Nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                not_found:
+                  $ref: '#/components/examples/NotFound'
+        '409':
+          description: The members mix currencies or repeat an id. Nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mixed_currency:
+                  $ref: '#/components/examples/MixedCurrency'
+                duplicate_transaction_id:
+                  $ref: '#/components/examples/DuplicateTransactionId'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [invoices]
+      summary: List invoices
+      description: >
+        Returns a page of invoice snapshots. limit defaults to 50 and must be
+        from 1 to 100. offset defaults to 0 and must be zero or greater.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: One page of invoices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoicePage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /invoices/{id}:
+    parameters:
+      - $ref: '#/components/parameters/InvoiceId'
+    get:
+      tags: [invoices]
+      summary: Get an invoice
+      responses:
+        '200':
+          description: The invoice snapshot, including copied lines and rollups.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [invoices]
+      summary: Replace an invoice
+      description: >
+        Replaces the invoice members and rebuilds snapshots from the current
+        transactions in one write. A missing invoice or transaction, a mixed
+        currency, or a repeated id leaves the previous snapshots in place.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '200':
+          description: The rebuilt invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          description: The invoice or a requested transaction does not exist. Previous snapshots stay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                not_found:
+                  $ref: '#/components/examples/NotFound'
+        '409':
+          description: The members mix currencies or repeat an id. Previous snapshots stay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mixed_currency:
+                  $ref: '#/components/examples/MixedCurrency'
+                duplicate_transaction_id:
+                  $ref: '#/components/examples/DuplicateTransactionId'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [invoices]
+      summary: Delete an invoice
+      description: Deletes the invoice and its snapshots. The source transactions stay.
+      responses:
+        '204':
+          description: The invoice and its snapshots were deleted.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size. Defaults to 50. Must be from 1 to 100.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Rows to skip. Defaults to 0. Must be zero or greater.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    TransactionId:
+      name: id
+      in: path
+      required: true
+      description: Transaction id. A value that is not a UUID is invalid_request.
+      schema:
+        type: string
+        format: uuid
+    InvoiceId:
+      name: id
+      in: path
+      required: true
+      description: Invoice id. A value that is not a UUID is invalid_request.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    InvalidRequest:
+      description: The request is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            invalid_request:
+              $ref: '#/components/examples/InvalidRequest'
+    NotFound:
+      description: The transaction or invoice does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            not_found:
+              $ref: '#/components/examples/NotFound'
+    InternalError:
+      description: Unexpected failure. The body does not include the exception message.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            internal_error:
+              value:
+                error: internal_error
+  examples:
+    InvalidRequest:
+      value:
+        error: invalid_request
+    NotFound:
+      value:
+        error: not_found
+    DuplicateExternalId:
+      summary: A second create used an external_id that is already stored.
+      value:
+        error: duplicate_external_id
+        existing_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+    BilledTransaction:
+      summary: Patch or delete of a transaction that is already on an invoice.
+      value:
+        error: billed_transaction
+    MixedCurrency:
+      summary: An invoice cannot mix transaction currencies.
+      value:
+        error: mixed_currency
+    DuplicateTransactionId:
+      summary: The same transaction id was repeated in one invoice request.
+      value:
+        error: duplicate_transaction_id
+    FlightTransaction:
+      value:
+        type: flight
+        external_id: flt-1001
+        currency: EUR
+        occurred_at: '2026-03-01T08:30:00Z'
+        total: 220.00
+        tax_lines:
+          - name: Airport tax
+            amount: 15.00
+        fee_lines:
+          - name: YQ
+            amount: 25.00
+        metadata:
+          origin: DUB
+          destination: LHR
+          fare: 180.00
+          coupons:
+            - flight_number: EI152
+              carrier: EI
+              from: DUB
+              to: LHR
+              departure: '2026-03-15T07:40:00Z'
+              arrival: '2026-03-15T09:05:00Z'
+  schemas:
+    ApiError:
+      type: object
+      description: Stable error body. The error field is a code, not a message.
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Stable error code.
+          example: invalid_request
+        existing_id:
+          type: string
+          format: uuid
+          description: Stored transaction id. Present only for duplicate_external_id.
+    Money:
+      type: number
+      description: Decimal amount with at most 2 decimal places.
+      example: 220.00
+    TaxLine:
+      type: object
+      required: [name, amount]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          example: Airport tax
+        rate:
+          type: number
+          nullable: true
+          description: Optional rate with at most 6 decimal places.
+          example: 0.1
+        amount:
+          $ref: '#/components/schemas/Money'
+    FeeLine:
+      type: object
+      required: [name, amount]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          example: YQ
+        amount:
+          $ref: '#/components/schemas/Money'
+    FlightCoupon:
+      type: object
+      required: [flight_number, from, to, departure, arrival]
+      properties:
+        flight_number:
+          type: string
+        carrier:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        departure:
+          type: string
+          format: date-time
+        arrival:
+          type: string
+          format: date-time
+    FlightMetadata:
+      type: object
+      description: Metadata when type is flight.
+      required: [origin, destination, fare, coupons]
+      properties:
+        origin:
+          type: string
+        destination:
+          type: string
+        fare:
+          $ref: '#/components/schemas/Money'
+        coupons:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FlightCoupon'
+    HotelAddress:
+      type: object
+      required: [street, city, country]
+      properties:
+        street:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+        postal_code:
+          type: string
+    HotelExtra:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        amount:
+          allOf:
+            - $ref: '#/components/schemas/Money'
+          nullable: true
+    HotelMetadata:
+      type: object
+      description: Metadata when type is hotel.
+      required: [name, address, check_in, check_out, nights, room_rate_per_night]
+      properties:
+        name:
+          type: string
+        address:
+          $ref: '#/components/schemas/HotelAddress'
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        nights:
+          type: integer
+        room_rate_per_night:
+          $ref: '#/components/schemas/Money'
+        extras:
+          type: array
+          items:
+            $ref: '#/components/schemas/HotelExtra'
+    RailLeg:
+      type: object
+      required: [origin, destination, departure, arrival]
+      properties:
+        origin:
+          type: string
+        destination:
+          type: string
+        departure:
+          type: string
+          format: date-time
+        arrival:
+          type: string
+          format: date-time
+        train_number:
+          type: string
+        class:
+          type: string
+    RailMetadata:
+      type: object
+      description: Metadata when type is rail.
+      required: [legs]
+      properties:
+        legs:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/RailLeg'
+    NavanFeeMetadata:
+      type: object
+      description: Metadata when type is navan_fee.
+      required: [fee_kind]
+      properties:
+        fee_kind:
+          type: string
+          enum: [trip_fee, agent_call_fee]
+        description:
+          type: string
+        related_external_id:
+          type: string
+          description: External id of a related transaction, when this fee refers to one.
+    TransactionMetadata:
+      description: Type-specific document. The transaction type selects which object is valid.
+      oneOf:
+        - $ref: '#/components/schemas/FlightMetadata'
+        - $ref: '#/components/schemas/HotelMetadata'
+        - $ref: '#/components/schemas/RailMetadata'
+        - $ref: '#/components/schemas/NavanFeeMetadata'
+    CreateTransactionRequest:
+      type: object
+      description: >
+        New transaction. type selects the metadata object. Amounts have at most
+        2 decimal places. A tax rate has at most 6 decimal places. currency is
+        three letters and is stored in uppercase.
+      required: [type, external_id, currency, occurred_at, total, tax_lines, fee_lines, metadata]
+      properties:
+        type:
+          type: string
+          maxLength: 32
+          enum: [flight, hotel, rail, navan_fee]
+          example: flight
+        external_id:
+          type: string
+          maxLength: 255
+          description: Client identity. A second create with the same value conflicts and does not change the stored row.
+          example: flt-1001
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: EUR
+        occurred_at:
+          type: string
+          format: date-time
+        total:
+          $ref: '#/components/schemas/Money'
+        tax_lines:
+          type: array
+          description: Send an empty array when there are none.
+          items:
+            $ref: '#/components/schemas/TaxLine'
+        fee_lines:
+          type: array
+          description: Send an empty array when there are none.
+          items:
+            $ref: '#/components/schemas/FeeLine'
+        metadata:
+          $ref: '#/components/schemas/TransactionMetadata'
+    TransactionPatch:
+      type: object
+      description: >
+        Partial update of an unbilled transaction. Omitted fields stay
+        unchanged. A present tax_lines or fee_lines array replaces that
+        collection, including an empty array. A present metadata object
+        replaces the document and must match the stored type. Sending type or
+        external_id is rejected.
+      properties:
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: EUR
+        occurred_at:
+          type: string
+          format: date-time
+        total:
+          $ref: '#/components/schemas/Money'
+        tax_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaxLine'
+        fee_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeLine'
+        metadata:
+          $ref: '#/components/schemas/TransactionMetadata'
+    TransactionResponse:
+      type: object
+      required: [id, type, external_id, currency, occurred_at, total, tax_lines, fee_lines, metadata, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        external_id:
+          type: string
+        currency:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        total:
+          $ref: '#/components/schemas/Money'
+        tax_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaxLine'
+        fee_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeLine'
+        metadata:
+          $ref: '#/components/schemas/TransactionMetadata'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    TransactionPage:
+      type: object
+      required: [items, limit, offset, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionResponse'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 50
+        offset:
+          type: integer
+          minimum: 0
+          example: 0
+        total:
+          type: integer
+          format: int64
+          description: Total matching rows, not the page size.
+    CreateInvoiceRequest:
+      type: object
+      description: >
+        Invoice members. Send transaction_id or transaction_ids, not both.
+        Neither, an empty list, or a null id is invalid. A repeated id is a conflict.
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+          description: One transaction. Omit when transaction_ids is sent.
+        transaction_ids:
+          type: array
+          description: Transactions in snapshot order. Omit when transaction_id is sent.
+          items:
+            type: string
+            format: uuid
+    InvoiceTransaction:
+      type: object
+      required: [transaction_id, position, type, total, tax_lines, fee_lines, metadata]
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+        type:
+          type: string
+        total:
+          $ref: '#/components/schemas/Money'
+        tax_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaxLine'
+        fee_lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeLine'
+        metadata:
+          $ref: '#/components/schemas/TransactionMetadata'
+    InvoiceResponse:
+      type: object
+      required: [id, currency, total, transactions, tax_rollups, fee_rollups, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        currency:
+          type: string
+        total:
+          $ref: '#/components/schemas/Money'
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceTransaction'
+        tax_rollups:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaxLine'
+        fee_rollups:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeeLine'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    InvoicePage:
+      type: object
+      required: [items, limit, offset, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceResponse'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        offset:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          format: int64

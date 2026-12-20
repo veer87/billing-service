@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,8 @@ import tools.jackson.databind.JsonNode;
 
 @Service
 public class TransactionService {
+
+	private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
 
 	private final TransactionJdbcRepository transactionRows;
 
@@ -71,6 +75,7 @@ public class TransactionService {
 			throw new DuplicateExternalIdException(existingId(request.externalId()));
 		}
 		UUID id = insertedId.get();
+		log.debug("operation=transaction.create resourceId={}", id);
 		insertTaxLines(id, taxLines);
 		insertFeeLines(id, feeLines);
 		return load(id);
@@ -90,6 +95,7 @@ public class TransactionService {
 
 	@Transactional
 	public TransactionResponse patch(UUID id, JsonNode body) {
+		log.debug("operation=transaction.patch resourceId={}", id);
 		String type = transactionRows.lockType(id).orElseThrow(TransactionNotFoundException::new);
 		if (transactionRows.referencedBySnapshot(id)) {
 			throw new BilledTransactionException();
@@ -129,6 +135,7 @@ public class TransactionService {
 
 	@Transactional
 	public void delete(UUID id) {
+		log.debug("operation=transaction.delete resourceId={}", id);
 		if (transactionRows.lockType(id).isEmpty()) {
 			throw new TransactionNotFoundException();
 		}
